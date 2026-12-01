@@ -1227,13 +1227,18 @@ const FAIR_POSTS = [
   // the pond's south shore, lighting the water from the fair's side
   [-15.6, 61, POND_MIDDLE], // (off the pier's corner, src/pier.js)
   [17.6, 60, POND_MIDDLE],
+  // the dark stretches at night, a softer light (the 4th number): halfway down the pond's west side
+  // way, on the east one above the bridge, and at the top of the town by the path to the Lago
+  [-27.2, 40.5, POND_MIDDLE, 0.6],
+  [27.2, 41, POND_MIDDLE, 0.6],
+  [-9.5, -41.5, { x: 0, z: -48 }, 0.6],
 ];
-const fairPosts = FAIR_POSTS.map(([x, z, ride]) => {
+const fairPosts = FAIR_POSTS.map(([x, z, ride, dim = 0.8]) => {
   const p = createLampPost(x, z);
   p.rotation.y = Math.atan2(-(ride.z - z), ride.x - x); // the arm (+x) toward the ride
   const light = p.children.find((c) => c.isPointLight);
   light.castShadow = false;
-  light.userData.dim = 0.8;
+  light.userData.dim = dim;
   return p;
 });
 lampPosts.push(...fairPosts); // they light up at dusk like the others, and nobody walks through them
