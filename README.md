@@ -114,6 +114,8 @@ src/
   scenes.js         the scenes (= rooms) and their portals
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
+  surroundings.js   the land around the town: grass hills and a forest of pine pictures (only seen)
+  surroundings-layout.js  the hills' heights, the land's grid and where the pines stand (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
