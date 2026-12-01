@@ -88,6 +88,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | News (The Lobby Gazette) | A newsstand in the town opens a newspaper: every merged pull request with its author and banner (required by a CI check), and the top contributors with their badge and pull requests, read from GitHub with the contributor counts and kept in the room (`worker/news.js`, `src/news.js`); `GET /api/news`, fresh within 10 minutes, or at once with a signed GitHub webhook | [ADR 022](docs/adr/022-news-board.md) |
 | Town layout | The pond is cut into the town model's tile grid from a plan (`src/town-pond.js`), with an island; the town goes on south with copies of the model's own tiles, pines and flowers; the fair stands on a terrace below the pond | [ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md) |
 | Land around the town | Only seen, never walked: a grid of grass hills, fine by the town and coarse far out (~3,200 triangles), and a forest of pictures of the town's pine taken from the camera's fixed angle, two triangles a tree, one draw call (`src/surroundings.js`) | [ADR 024](docs/adr/024-land-around-the-town.md) |
+| Town's edge | Where to walk is a rectangle (`WALK`, `walkable` in `src/town-pond.js`) plus the path to the Lago; the edge around it is one line of fences, rocks and trees from the atlas (`src/town-edge-layout.js`, seeded), only seen, in 50-unit squares the camera skips | [ADR 025](docs/adr/025-the-towns-edge.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -116,6 +117,9 @@ src/
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   surroundings.js   the land around the town: grass hills and a forest of pine pictures (only seen)
   surroundings-layout.js  the hills' heights, the land's grid and where the pines stand (pure, tested)
+  town-edge.js      the town's edge: fences, rocks and trees around where you can walk (only seen)
+  town-edge-layout.js  where the edge's fences, rocks and trees stand (pure, tested)
+  nature-kit.js     atlas tiles, rocks, round trees, bushes and planks, for the Lago and the town's edge
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets

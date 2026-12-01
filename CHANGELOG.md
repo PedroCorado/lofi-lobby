@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **A natural edge for the town**: the square of pines around it, two rows deep along most of its sides, is gone. The town now ends at one line of what a village's edge has, by turns: stretches of wooden fence, rocks of all sizes, pines and round trees, a bush or a tree out on the grass toward the forest, and only low things to the south, so nothing hides the fair. There is a little more room to walk along the sides, and the dirt path at the top still leads to the Lago. It costs about what the pines did to draw ([ADR 025](docs/adr/025-the-towns-edge.md)).
 - **The town is no longer an island in the sky**: past the border pines, a meadow and then rolling grass hills and a pine forest go on to the horizon, fading into the mist, at every hour, in the rain and under the Christmas snow. Only scenery: where you can walk is the same as before. Light on any computer: about 4,300 triangles and two draw calls for all of it, the far pines being pictures of the town's pine taken from the camera's angle ([ADR 024](docs/adr/024-land-around-the-town.md)).
 - **Admin: send a player to the spawn**: "to spawn" in the admin's menu on a player's name, beside kick and ban, for someone stuck or standing where they shouldn't.
 - **Lighter banners in the paper**: where the site has Cloudflare's image transformations on, a story's banner comes at the size shown, as WebP or AVIF, instead of the pull request's full screenshot.
