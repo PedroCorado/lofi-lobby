@@ -2,7 +2,7 @@
 // comes closer, and a Christmas frame says where and when you were, with how long is left. The save
 // button keeps a picture: the scene as drawn, with the same frame and words painted over it.
 import "./santa.css";
-import { SANTA_MS, santaSecondsLeft, santaYear } from "./santa-layout.js";
+import { SANTA_MS, photoName, santaSecondsLeft, santaYear } from "./santa-layout.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -29,7 +29,7 @@ export function createSantaPhoto({ render }) {
     words = {
       title: `Christmas ${year}`,
       sub: "at the Lofi Lobby, with Santa",
-      who: `${name} · ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`,
+      who: `${photoName(name)} · ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`,
     };
     title.innerHTML = "";
     title.append(words.title, Object.assign(document.createElement("small"), { textContent: words.sub }));
@@ -52,9 +52,23 @@ export function createSantaPhoto({ render }) {
     bar.style.transform = `scaleX(${Math.max(0, 1 - (now - since) / SANTA_MS)})`;
   }
 
-  // the picture: the scene, a candy-cane border, the title and who and when, as on the screen
+  // the picture: the scene, a candy-cane border, the title and who and when, as on the screen.
+  // Made here, in the browser: nothing is sent anywhere, and the file has no metadata (no place, no
+  // device), only these pixels. One at a time (a held key or a quick double click makes one picture).
+  let saving = false;
   save.addEventListener("click", () => {
     save.blur();
+    if (saving) return;
+    saving = true;
+    try {
+      shoot();
+    } catch {
+      // the canvas can't be read (a picture from another site drawn in the scene would block it): say so
+      saving = false;
+      save.textContent = "can't save here: take a screenshot";
+    }
+  });
+  function shoot() {
     const scene = render();
     const W = scene.width, H = scene.height, k = Math.max(1, W / 1400);
     const cv = Object.assign(document.createElement("canvas"), { width: W, height: H });
@@ -89,9 +103,17 @@ export function createSantaPhoto({ render }) {
     c.fillRect(W / 2 - tw / 2, H - 86 * k, tw, 38 * k);
     c.fillStyle = "#f4efe4";
     c.fillText(words.who, W / 2, H - 61 * k);
-    const a = Object.assign(document.createElement("a"), { download: `lofi-lobby-christmas-${santaYear(since)}.png`, href: cv.toDataURL("image/png") });
-    a.click();
-  });
+    // a Blob, not a data: URL (a big screen's PNG as a string is tens of MB), freed once handed over;
+    // the file's name is fixed, never built from what a player typed
+    cv.toBlob((blob) => {
+      saving = false;
+      if (!blob) return void (save.textContent = "can't save here: take a screenshot");
+      const url = URL.createObjectURL(blob);
+      Object.assign(document.createElement("a"), { download: `lofi-lobby-christmas-${santaYear(since)}.png`, href: url }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    }, "image/png");
+  }
 
   return { show, hide, update, isOn: () => on };
 }
+

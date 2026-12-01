@@ -32,6 +32,8 @@ A word list never catches everything; kick and ban cover the rest.
 
 - **A position in the town's pond** (`inTownPond` in [`worker/index.js`](worker/index.js)): the room knows the pond's shape ([`src/town-pond.js`](src/town-pond.js)); a player who reports a position clearly inside it is put at the spawn by the room (nobody is shown it), and a tab that keeps doing it is told to reload (the answer old builds reload for; no right is given), at most once per IP every 5 minutes. The admin can also send a player to their scene's spawn (`mod` action `spawn`, same password check and lockout as kick and ban).
 
+- **The seat beside Santa** ([`src/santa-layout.js`](src/santa-layout.js), [ADR 027](docs/adr/027-santas-corner.md)): seat 39 is for a minute. The room keeps when it was taken (on its own clock, never sent to anyone) and frees it 5 s after the minute if the tab didn't stand up, on the next request for it or on the minute alarm. A turn is one per IP: when it ends (standing up, freed, or leaving) the IP waits 60 s before it may sit there again, so standing up and sitting back down, or reconnecting, can't hold the seat. The map of those times is per IP and bounded like the others. The photo taken there is made in the browser and never uploaded; it carries no metadata, its file name is fixed, and the name drawn in it loses control and direction characters. It is a picture the client draws, so it proves nothing: anyone can draw any frame on their own screen.
+
 ## Reporting a vulnerability
 
 Please use [GitHub private vulnerability reporting](https://github.com/YudiG12/lofi-lobby/security/advisories/new) instead of a public issue.
