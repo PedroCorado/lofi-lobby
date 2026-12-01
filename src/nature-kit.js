@@ -47,6 +47,26 @@ export const bushGeometry = () =>
     onTile(new THREE.IcosahedronGeometry(0.75, 0).translate(0.8, 0.5, 0.3), [8, 13], 1, 0.5),
   ]);
 
+// One tile of the atlas on its own (its UV rectangle: { u0, u1, v0, v1 }), repeating, so it can cover
+// any shape on the town's grid of tiles: the land around the town, the creeks' banks (null if the
+// atlas isn't here yet)
+export function tileTexture(atlas, { u0, u1, v0, v1 }) {
+  const img = atlas.image;
+  if (!img?.width) return null;
+  const x = Math.round(u0 * img.width),
+    y = Math.round((1 - v1) * img.height),
+    w = Math.max(1, Math.round((u1 - u0) * img.width)),
+    h = Math.max(1, Math.round((v1 - v0) * img.height));
+  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  canvas.getContext("2d").drawImage(img, x, y, w, h, 0, 0, w, h);
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = t.minFilter = THREE.NearestFilter; // the town's pixels
+  t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // a box of wooden planks (the pier's tile) without its bottom face (nothing here is ever seen from
 // below): 10 triangles
 export function plankBox(w, h, d, tile = ATLAS.planks) {

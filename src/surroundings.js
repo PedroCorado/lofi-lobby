@@ -10,7 +10,10 @@
 // Only seen: none of it joins the town's meshes, so collision, ground height and the rays that look
 // for the ground never meet it.
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { landGrid, shadeAt, forestSpots } from "./surroundings-layout.js";
+import { tileTexture, rockGeometry } from "./nature-kit.js";
+import { CREEK_LINES, BANK } from "./creeks.js";
 
 // where the camera looks from (main.js: CAM_OFFSET): the pictures of the pine are taken from there
 const VIEW = new THREE.Vector3(0, -38, -42).normalize();
@@ -25,7 +28,8 @@ const SNOW_UP = "clamp((diffuseColor.a - 0.5) * 2.0, 0.0, 1.0)";
 // atlas, grassUV: { u0, u1, v0, v1 } — the town's texture and its plain grass in it
 // pine: { geometry, material } — the town's pine, its foot at the origin (or null: no forest)
 // renderer: to take the pictures of the pine; coverSnow(material, up): the town's Christmas snow
-export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, coverSnow }) {
+// creeks: { water (the pond's material), waterY } — for the creeks past the town's edge
+export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, coverSnow, creeks }) {
   const group = new THREE.Group();
   group.name = "Surroundings";
   const own = []; // made here, freed by dispose()
@@ -59,12 +63,98 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   // each triangle its own normal: the hills' low-poly facets, like the rest of the town
   landGeometry = keep(landGeometry.toNonIndexed());
   landGeometry.computeVertexNormals();
-  const grass = grassTexture(atlas, grassUV);
+  const grass = tileTexture(atlas, grassUV); // (null if the atlas isn't here: the land is then plain green)
   const landMaterial = keep(new THREE.MeshLambertMaterial(grass ? { map: keep(grass), vertexColors: true } : { color: "#5cc87a", vertexColors: true }));
   const landMesh = new THREE.Mesh(landGeometry, landMaterial);
   landMesh.name = "SurroundingLand";
-  landMesh.receiveShadow = true; // the town's border pines still shade it
+  landMesh.receiveShadow = true; // the town's edge still shades it
   group.add(landMesh);
+  const drawn = [landMesh];
+
+  // ---- the creeks, out past the town's edge (src/creeks.js): water laid over the land down its
+  // valley, earthy banks that fade into the grass, rocks near the town; where a creek crosses the
+  // town's edge it rises from the pond's level to the land's over a few steps, a little rapid ----
+  if (creeks) {
+    const inTown = (x, z) => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1;
+    const water = [], banks = { pos: [], uv: [], col: [] }, rocks = [];
+    const earth = new THREE.Color(0.62, 0.47, 0.33);
+    let seed = 5;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (const line of CREEK_LINES) {
+      const first = line.pts.findIndex((q) => !inTown(q.x, q.z));
+      if (first < 0) continue;
+      const INSIDE = 6; // samples (0.5 apart) inside the town: the rapid
+      // every sample (0.5 apart) through the rapid, every other one past it: the mist needs less
+      const run = line.pts.slice(Math.max(0, first - INSIDE)).filter((_, k, all) => k <= INSIDE + 4 || k % 2 === 0 || k === all.length - 1);
+      // the water's height: over the land across its width (and a little past), smoothed along
+      const lift = run.map((q) => Math.max(...[-1.4, -0.7, 0, 0.7, 1.4].map((f) => land.surfaceAt(q.x + q.nx * q.hw * f, q.z + q.nz * q.hw * f))) + 0.08);
+      const ys = lift.map((_, k) => Math.max(...lift.slice(Math.max(0, k - 3), k + 4)));
+      const edge = Math.min(INSIDE, first);
+      for (let k = 0; k < edge; k++) ys[k] = creeks.waterY + 0.01 + (ys[edge] - creeks.waterY - 0.01) * (k / edge);
+      const wpos = [];
+      run.forEach((q, k) => {
+        const y = ys[k];
+        wpos.push(q.x + q.nx * q.hw, y, q.z + q.nz * q.hw, q.x - q.nx * q.hw, y, q.z - q.nz * q.hw);
+        // the banks: from the water's edge out to where they meet the land
+        for (const side of [1, -1]) {
+          const ox = q.x + side * q.nx * (q.hw + BANK), oz = q.z + side * q.nz * (q.hw + BANK);
+          const ix = q.x + side * q.nx * q.hw, iz = q.z + side * q.nz * q.hw;
+          banks.pos.push(ix, y + 0.01, iz, ox, Math.max(y, land.surfaceAt(ox, oz)) + 0.03, oz);
+          banks.uv.push((ix - g.x0) / g.tile, (g.z0 - iz) / g.tile, (ox - g.x0) / g.tile, (g.z0 - oz) / g.tile);
+          banks.col.push(earth.r, earth.g, earth.b, 1, 1, 1);
+        }
+        // a rock on a bank now and then near the town, and a few in the rapid
+        const s = q.s - run[0].s;
+        if ((k < edge && k % 3 === 1) || (s < 45 && k % 9 === 4)) {
+          const side = rnd() < 0.5 ? 1 : -1, off = k < edge ? (rnd() - 0.5) * q.hw * 1.4 : side * (q.hw + 0.2);
+          const r = rockGeometry().scale(0.55 + rnd() * 0.5, 0.55 + rnd() * 0.4, 0.55 + rnd() * 0.5).rotateY(rnd() * 6.3);
+          rocks.push(r.translate(q.x + q.nx * off, y - 0.15, q.z + q.nz * off));
+        }
+      });
+      const n = run.length, idx = [], bidx = [];
+      for (let k = 0; k < n - 1; k++) {
+        const a = 2 * k;
+        idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+      const w = new THREE.BufferGeometry();
+      w.setAttribute("position", new THREE.Float32BufferAttribute(wpos, 3));
+      w.setIndex(idx);
+      // lit as flat water wherever it climbs, like the pond's (a slope would shade the rapid like a seam)
+      w.setAttribute("normal", new THREE.Float32BufferAttribute(wpos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+      water.push(w);
+      // the banks' strips: 2 sides x 2 points a sample, after what the other creeks put there
+      const base = banks.pos.length / 3 - n * 4;
+      for (let k = 0; k < n - 1; k++)
+        for (const side of [0, 1]) {
+          const a = base + k * 4 + side * 2, b = a + 4;
+          bidx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      (banks.idx ||= []).push(...bidx);
+    }
+    const mesh = (geo, material, name, shadow = false) => {
+      const m = new THREE.Mesh(keep(geo), material);
+      m.name = name;
+      m.receiveShadow = true;
+      m.castShadow = shadow;
+      group.add(m);
+      drawn.push(m);
+    };
+    if (water.length) {
+      mesh(mergeGeometries(water), creeks.water, "SurroundingCreeks");
+      water.forEach((w) => w.dispose());
+      const b = new THREE.BufferGeometry();
+      b.setAttribute("position", new THREE.Float32BufferAttribute(banks.pos, 3));
+      b.setAttribute("uv", new THREE.Float32BufferAttribute(banks.uv, 2));
+      b.setAttribute("color", new THREE.Float32BufferAttribute(banks.col, 3));
+      b.setIndex(banks.idx);
+      b.computeVertexNormals();
+      mesh(b, landMaterial, "SurroundingCreekBanks");
+    }
+    if (rocks.length) {
+      mesh(mergeGeometries(rocks), keep(new THREE.MeshLambertMaterial({ map: atlas, flatShading: true })), "SurroundingCreekRocks");
+      rocks.forEach((r) => r.dispose());
+    }
+  }
 
   // ---- the forest: pictures of the pine ----
   if (pine) {
@@ -107,7 +197,7 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
 
   return {
     group,
-    drawn: [landMesh], // for the town's Christmas snow and rain shine
+    drawn, // the land and the creeks, for the town's Christmas snow and rain shine
     // the rain darkens the town (k: 1 dry .. 0.82 soaked); the land goes with it, the forest's pictures here
     wet(k) {
       forestMaterial?.color.setScalar(k);
@@ -117,25 +207,6 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
       for (const x of own) x.dispose();
     },
   };
-}
-
-// the town's plain grass, cut out of the atlas on its own, so it can repeat over the land
-// (null if the atlas isn't here: the land is then plain green)
-function grassTexture(atlas, { u0, u1, v0, v1 }) {
-  const img = atlas.image;
-  if (!img?.width) return null;
-  const x = Math.round(u0 * img.width),
-    y = Math.round((1 - v1) * img.height),
-    w = Math.max(1, Math.round((u1 - u0) * img.width)),
-    h = Math.max(1, Math.round((v1 - v0) * img.height));
-  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
-  canvas.getContext("2d").drawImage(img, x, y, w, h, 0, 0, w, h);
-  const t = new THREE.CanvasTexture(canvas);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = t.minFilter = THREE.NearestFilter; // the town's pixels
-  t.generateMipmaps = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 // TURNS pictures of the pine, side by side, seen exactly as the camera sees the forest: straight
