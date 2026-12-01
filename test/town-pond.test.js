@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "../src/town-pond.js";
+import { POND, SOUTH, STREAM, TILE, WALK, pondPlan, pathTile, walkable } from "../src/town-pond.js";
 import { CAROUSEL } from "../src/carousel.js";
 import { WHEEL } from "../src/ferris-wheel.js";
 import { COASTER } from "../src/roller-coaster.js";
@@ -46,8 +46,9 @@ test("the distance to the water is 0 on it and grows away from it", () => {
   assert.ok(plan.distance(0, 80) > plan.distance(0, 62));
 });
 
-test("the sand walk is only south of the pond", () => {
-  for (const k of plan.water) assert.equal(pathTile(...plan.center(...k.split(",").map(Number))), false);
+test("the sand walk is only south of the pond, and crosses the stream only on its bridge", () => {
+  for (const k of plan.water) assert.equal(pathTile(...plan.center(...k.split(",").map(Number))), plan.bridge.has(k), k);
+  assert.equal(plan.bridge.size, 2); // the side way's two tiles
 });
 
 test("there is a wide way to walk down each side of the pond, from the road to the fair", () => {
@@ -59,4 +60,34 @@ test("there is a wide way to walk down each side of the pond, from the road to t
       assert.ok(dry >= 5, `side ${side} z ${z}: ${dry}`);
       assert.ok(pathTile(side * 22, z) || z >= 62.5, `sand at ${side * 22},${z}`);
     }
+});
+
+test("a stream runs from the pond's right shore out through the town's edge, with no gap", () => {
+  const [, j] = plan.cell(0, STREAM.z);
+  const [iMouth] = plan.cell(STREAM.x0, 0);
+  // the tile before the stream's first one is the pond's, and from there it is water all the way out
+  assert.ok(plan.water.has(plan.key(iMouth - 1, j)) || plan.water.has(plan.key(iMouth, j)));
+  const [iEnd] = plan.cell(WALK.x1 + 2, 0);
+  for (let i = iMouth; i <= iEnd; i++) assert.ok(plan.water.has(plan.key(i, j)), `tile ${i},${j}`);
+  // past the town's ground it goes on (no bank there): src/surroundings-layout.js draws it
+  assert.equal(plan.beyond.size, 1);
+  const [bx, bz] = plan.center(...[...plan.beyond][0].split(",").map(Number));
+  assert.ok(bx > 33.33 && Math.abs(bz - STREAM.z) < 0.01);
+});
+
+test("the side way crosses the stream on its bridge: walkable, for the town and for the server", () => {
+  for (let z = STREAM.z - TILE; z <= STREAM.z + TILE; z += 0.25) {
+    for (const x of [21.5, 23, 24.5]) {
+      assert.ok(!plan.inside(x, z) && !plan.wet(x, z), `${x}, ${z}`);
+      assert.ok(walkable(x, z));
+    }
+  }
+  // beside the bridge it is water
+  assert.ok(plan.wet(18.5, STREAM.z) && plan.wet(27, STREAM.z));
+});
+
+test("the stream leaves the newsstand room in front, and the pond's own box as it was", () => {
+  // the newsstand (16, 26.8) is read from in front of its counter, toward the pond
+  for (let x = 14; x <= 18; x += 0.5) assert.ok(!plan.inside(x, 28.5 + 0.9), `${x}`);
+  assert.ok(plan.box.x1 < 19);
 });

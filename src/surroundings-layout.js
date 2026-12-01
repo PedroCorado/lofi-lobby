@@ -2,18 +2,21 @@
 // town no longer looks like an island floating in the sky. Only seen, never walked: nothing here
 // joins the town's collision or ground height, so where anyone can go is exactly as before.
 // Pure data (no three.js): src/surroundings.js builds it, the tests check it.
-// `ground` is the town's ground, a rectangle of tiles: { x0, x1, z0, z1, y } (y: the grass's height).
+// `ground` is the town's ground, a rectangle of tiles: { x0, x1, z0, z1, y } (y: the grass's height),
+// and the stream's legs past the town's edge, `streams` (streamLegs): the land lies level along them
+// too, so the stream runs out through a valley between the hills.
 //
 // Light on purpose, for weak computers and phones: the land is a grid whose lines are close by the town
 // and farther apart the farther out (where the mist hides the detail), and the forest is drawn as
 // pictures of the town's pine, two triangles each (src/surroundings.js).
+import { STREAM, TILE, TOWN_GRID } from "./town-pond.js";
 
 // the land's grid lines past each side of the town, from its edge outward: close where the land meets
 // the town and starts to rise, wider and wider beyond (their sum is how far the land goes)
 export const RINGS = [2.6, 2.6, 3.4, 4.4, 5.6, 7, 8.6, 10.4, 12.4, 14.6, 17, 19.6];
 export const REACH = RINGS.reduce((a, b) => a + b, 0); // ~108: the fog has swallowed the land well before
 const INNER = 5.2; // the lines across the land north and south of the town, at most this far apart
-export const FLAT = 4.5; // a level meadow along the town's edge first: the border pines stand on flat grass
+export const FLAT = 4.5; // a level meadow along the town's edge (and the stream) first
 export const RISE = 18; // over this much more, the hills grow to their full height
 export const FOREST = 64; // pines out to here; past it, bare hills in the fog (and out of any view)
 export const EDGE_GAP = 3.8; // no new pine this close to the town: the town's own border rows stand there
@@ -44,8 +47,24 @@ export function noise(x, z) {
 // three octaves: big hills with smaller bumps on them, 0..1
 const hills = (x, z) => noise(x, z) * 0.62 + noise(x * 2.1 + 17.3, z * 2.1 - 9.1) * 0.26 + noise(x * 4.3 - 31.7, z * 4.3 + 5.9) * 0.12;
 
-// how far a point is outside the town's ground (0 on it)
-export const distanceOut = (x, z, g) => Math.hypot(Math.max(g.x0 - x, 0, x - g.x1), Math.max(g.z0 - z, 0, z - g.z1));
+const rectDistance = (x, z, r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
+// how far a point is from the town's ground or the stream past it (0 on them)
+export const distanceOut = (x, z, g) => (g.streams ? Math.min(rectDistance(x, z, g), ...g.streams.map((r) => rectDistance(x, z, r))) : rectDistance(x, z, g));
+
+// The stream past the town's edge (src/town-pond.js, STREAM): its row of tiles goes on east for
+// STREAM_RUN tiles, then turns north up a valley to the land's far end, one tile wide all the way.
+// Two rectangles that only touch: the east leg, and the north leg with the corner.
+export const STREAM_RUN = 4;
+export function streamLegs(g) {
+  const row = Math.floor((STREAM.z - TOWN_GRID.z0) / TILE);
+  const z0 = TOWN_GRID.z0 + row * TILE,
+    z1 = z0 + TILE;
+  const bend = g.x1 + STREAM_RUN * TILE;
+  return [
+    { x0: g.x1, x1: bend, z0, z1 },
+    { x0: bend, x1: bend + TILE, z0: g.z0 - REACH, z1 },
+  ];
+}
 
 // the land's height: the grass's own along the town's edge, rising into hills farther out
 export function heightAt(x, z, g) {
@@ -77,13 +96,17 @@ export function landGrid(g) {
     const n = Math.ceil((b - a) / INNER);
     return Array.from({ length: n + 1 }, (_, k) => (k === n ? b : a + ((b - a) * k) / n));
   };
-  const xs = [...out.map((d) => g.x0 - d).reverse(), ...span(g.x0, g.x1), ...out.map((d) => g.x1 + d)];
-  const zs = [...out.map((d) => g.z0 - d).reverse(), ...span(g.z0, g.z1), ...out.map((d) => g.z1 + d)];
+  // the stream's banks are lines too, so its squares are left open exactly
+  const streams = g.streams || [];
+  const lines = (base, more) => [...base, ...more].sort((a, b) => a - b).filter((v, k, s) => k === 0 || v - s[k - 1] > 1e-6);
+  const xs = lines([...out.map((d) => g.x0 - d).reverse(), ...span(g.x0, g.x1), ...out.map((d) => g.x1 + d)], streams.flatMap((r) => [r.x0, r.x1]));
+  const zs = lines([...out.map((d) => g.z0 - d).reverse(), ...span(g.z0, g.z1), ...out.map((d) => g.z1 + d)], streams.flatMap((r) => [r.z0, r.z1]));
   const cols = xs.length;
   const H = new Float32Array(cols * zs.length);
   zs.forEach((z, j) => xs.forEach((x, i) => (H[j * cols + i] = heightAt(x, z, g))));
-  // the square (i, j) is the town's own ground: left open
-  const inTown = (i, j) => xs[i] >= g.x0 && xs[i + 1] <= g.x1 && zs[j] >= g.z0 && zs[j + 1] <= g.z1;
+  // the square (i, j) is the town's own ground or the stream's: left open
+  const within = (i, j, r) => xs[i] >= r.x0 - 1e-6 && xs[i + 1] <= r.x1 + 1e-6 && zs[j] >= r.z0 - 1e-6 && zs[j + 1] <= r.z1 + 1e-6;
+  const open = (i, j) => within(i, j, g) || streams.some((r) => within(i, j, r));
   const find = (lines, v) => {
     let lo = 0, hi = lines.length - 2;
     while (lo < hi) {
@@ -100,7 +123,7 @@ export function landGrid(g) {
     const a = H[j * cols + i], b = H[j * cols + i + 1], c = H[(j + 1) * cols + i + 1], d = H[(j + 1) * cols + i];
     return u >= v ? a + u * (b - a) + v * (c - b) : a + v * (d - a) + u * (c - d);
   }
-  return { xs, zs, H, inTown, surfaceAt };
+  return { xs, zs, H, open, surfaceAt };
 }
 
 // a seeded generator, so every player sees the same forest

@@ -19,7 +19,7 @@ import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRIST
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { createLake } from "./lake.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile, walkable } from "./town-pond.js";
+import { POND, SOUTH, STREAM, TILE, pondPlan, pathTile, walkable } from "./town-pond.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
@@ -33,7 +33,9 @@ import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWh
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
 import { createSurroundings } from "./surroundings.js";
+import { streamLegs } from "./surroundings-layout.js";
 import { createTownEdge } from "./town-edge.js";
+import { bridgeGeometries } from "./bridge.js";
 import { edgeLayout } from "./town-edge-layout.js";
 
 // ---- Asset config (change here to use other files) ----
@@ -486,7 +488,7 @@ const pondBedMaterial = new THREE.MeshLambertMaterial({ color: "#23404f" });
 // the pond's top corners, never on the ways down (the town is busy: they stay wide open)
 const POND_GROVE = [
   [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
-  [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
+  [28.2, 29.3, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9], // (the first one north of the stream)
   [-15.5, 26.5, 0.5, 0.9], // the newsstand stands at the other corner
 ];
 // clumps of the model's flowers along the shore and beside the side ways, off them (x, z)
@@ -584,13 +586,16 @@ function reshapeTown(root) {
     bed.push(quad(TILE, TILE).translate(x, POND.bedY, z));
     surface.push(quad(TILE, TILE).translate(x, POND.waterY, z));
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (pond.water.has(pond.key(i + di, j + dj))) continue;
+      const next = pond.key(i + di, j + dj);
+      // (past the town's edge the stream goes on: src/surroundings.js draws it, with its banks)
+      if (pond.water.has(next) || pond.beyond.has(next)) continue;
       // the side toward the land: an earth wall down to the bed, and stones along its top
       const ex = x + (di * TILE) / 2,
         ez = z + (dj * TILE) / 2;
       const wall = new THREE.PlaneGeometry(TILE, top - POND.bedY);
       wall.rotateY(di ? -di * Math.PI / 2 : dj > 0 ? Math.PI : 0);
       banks.push(wall.translate(ex, (top + POND.bedY) / 2, ez));
+      if (pond.bridge.has(k)) continue; // the way goes on onto the bridge: no stones in it
       for (let s = 0; s < 3; s++) {
         const along = (s - 1) * (TILE / 3) + (rnd() - 0.5) * 0.4;
         const w = 0.7 + rnd() * 0.5,
@@ -620,6 +625,15 @@ function reshapeTown(root) {
   addMesh(inRoot(banks), pondBankMaterial, "PondBank", false);
   waterMeshes.add(addMesh(inRoot(surface), waterMaterial, "PondWater", false));
   stones.forEach((geos, n) => geos.length && edgeMeshes.add(addMesh(inRoot(geos), POND_STONES[n], "PondEdge")));
+  // the wooden bridge where the east side way crosses the stream (src/bridge.js): part of the town,
+  // so the rays that find the ground find its deck over the water
+  if (pond.bridge.size) {
+    const at = [...pond.bridge].map((k) => pond.center(...k.split(",").map(Number)));
+    const xs = at.map(([x]) => x),
+      zs = at.map(([, z]) => z);
+    const span = { x0: Math.min(...xs) - TILE / 2, x1: Math.max(...xs) + TILE / 2, z0: Math.min(...zs) - TILE / 2, z1: Math.max(...zs) + TILE / 2 };
+    addMesh(inRoot(bridgeGeometries({ ...span, y: top })), townSolidMaterial, "Bridge");
+  }
   // trees: the groves and the island's pine. The model's own pines, a square of rows two deep around
   // the town, come out: the town's edge is now fences, rocks and trees (src/town-edge-layout.js)
   const pine = pines[0];
@@ -648,13 +662,16 @@ function surroundTown(root) {
   const us = [], vs = [];
   for (let i = 0; i < uv.count; i++) us.push(uv.getX(i)), vs.push(uv.getY(i));
   surroundings?.dispose();
+  const g = { x0: ground.min.x, x1: ground.max.x, z0: ground.min.z, z1: ground.max.z, y: ground.max.y, tile: TILE };
   surroundings = createSurroundings({
-    ground: { x0: ground.min.x, x1: ground.max.x, z0: ground.min.z, z1: ground.max.z, y: ground.max.y, tile: TILE },
+    ground: { ...g, streams: streamLegs(g) }, // the stream goes on past the town's edge, up a valley
     atlas,
     grassUV: { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) },
     pine: pieceOf(root, /TreePine/),
     renderer,
     coverSnow: (material, up) => snow.coverMaterial(material, up),
+    // what the town's pond is made of (reshapeTown), for the stream out there
+    stream: { water: waterMaterial, bed: pondBedMaterial, bank: pondBankMaterial, stoneColors: POND_STONES.map((m) => m.color), waterY: POND.waterY, bedY: POND.bedY },
   });
   lobbyRoot.add(surroundings.group);
 }
@@ -666,7 +683,9 @@ function edgeTown(root) {
   townEdge?.dispose();
   root.updateMatrixWorld(true);
   const y = new THREE.Box3().setFromObject(grassTile).max.y; // the grass's height
-  townEdge = createTownEdge({ layout: edgeLayout(), y, atlas, pine: pieceOf(root, /TreePine/) });
+  // the edge opens where the stream goes out of the town (src/town-pond.js, STREAM)
+  const stream = [{ side: "east", from: STREAM.z - TILE / 2 - 1.4, to: STREAM.z + TILE / 2 + 1.4 }];
+  townEdge = createTownEdge({ layout: edgeLayout(stream), y, atlas, pine: pieceOf(root, /TreePine/) });
   lobbyRoot.add(townEdge.group);
 }
 
@@ -1288,7 +1307,7 @@ const BENCH_SPOTS = [
   // on the pond's sides, on the grass between the water and the side ways, looking at the water: at the
   // middle of the shore's long straight stretch (z 29.5..39.7, src/town-pond.js), clear of its stones
   [-15.3, 34.6, "right", true],
-  [15.3, 34.6, "left", true],
+  [15.3, 37.4, "left", true], // (below the stream's mouth)
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {

@@ -23,6 +23,13 @@ export const POND = {
   bedY: 0.05,
 };
 
+// A stream feeds the pond, so it is not a still pool: one tile wide, it comes into the right shore
+// under the newsstand, from the east, across the side way (a wooden bridge carries the way over it,
+// on the way's two tiles) and in through the town's edge. Past the edge it goes on, only seen, east
+// and then north up a valley into the hills (src/surroundings-layout.js, streamLegs).
+// z: the middle of its row of tiles; x0..x1: the tiles whose centre falls in it.
+export const STREAM = { z: 33.33, x0: 12.9, x1: 33.4 };
+
 // how far south the town now goes (the model ends at 50), and the band of sand paths
 export const SOUTH = {
   z1: 96, // the last row of ground
@@ -57,15 +64,21 @@ const inBox = (x, z, b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
 
 /** @returns {boolean} a tile centred at (x, z) is part of the pond (water or the island) */
 export const pondTile = (x, z) => inBox(x, z, POND.keep) || POND.lobes.some((l) => inEllipse(x, z, l));
+/** @returns {boolean} a tile centred at (x, z) is the stream's (in the town) */
+export const streamTile = (x, z) => x > STREAM.x0 && x < STREAM.x1 && Math.abs(z - STREAM.z) < TILE / 2;
 /** @returns {boolean} a tile centred at (x, z) is the island's */
 export const islandTile = (x, z) => inEllipse(x, z, POND.island);
 /** @returns {boolean} a tile centred at (x, z) is sand path */
 export const pathTile = (x, z) => SOUTH.paths.some((p) => inBox(x, z, p));
 
 /**
- * The pond on a grid: which tiles are water and which are the island.
+ * The pond on a grid: which tiles are water and which are the island. The stream's tiles are water
+ * too (drawn as the pond is), but those the bridge stands over are not wet: anyone walks on them,
+ * the server too (worker/index.js). `beyond`: the tiles past the town's edge the stream goes on into
+ * (no bank between them and it). `box` is the pond's alone.
  * @param {{x0: number, z0: number, size: number}} grid a tile corner and the tile size
  * @returns {{size: number, x0: number, z0: number, water: Set<string>, island: Set<string>,
+ *   bridge: Set<string>, beyond: Set<string>,
  *   key(i: number, j: number): string, cell(x: number, z: number): [number, number],
  *   center(i: number, j: number): [number, number], inside(x: number, z: number): boolean,
  *   wet(x: number, z: number): boolean, distance(x: number, z: number): number,
@@ -78,7 +91,9 @@ export function pondPlan(grid) {
   const cell = (x, z) => [Math.floor((x - x0) / size), Math.floor((z - z0) / size)];
   const center = (i, j) => [x0 + (i + 0.5) * size, z0 + (j + 0.5) * size];
   const water = new Set(),
-    island = new Set();
+    island = new Set(),
+    bridge = new Set(),
+    beyond = new Set();
   const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
   const [i0] = cell(-40, 0),
     [i1] = cell(40, 0),
@@ -87,6 +102,12 @@ export function pondPlan(grid) {
   for (let i = i0; i <= i1; i++)
     for (let j = j0; j <= j1; j++) {
       const [x, z] = center(i, j);
+      if (streamTile(x, z) && !pondTile(x, z)) {
+        water.add(key(i, j));
+        if (pathTile(x, z)) bridge.add(key(i, j));
+        if (!streamTile(x + size, z)) beyond.add(key(i + 1, j));
+        continue;
+      }
       if (!pondTile(x, z)) continue;
       (islandTile(x, z) ? island : water).add(key(i, j));
       box.x0 = Math.min(box.x0, x - size / 2);
@@ -95,6 +116,7 @@ export function pondPlan(grid) {
       box.z1 = Math.max(box.z1, z + size / 2);
     }
   const has = (set, x, z) => set.has(key(...cell(x, z)));
+  const wet = (x, z) => has(water, x, z) && !has(bridge, x, z);
   // water tiles with water all around: where a fish can jump without landing on the shore
   const deep = [...water].filter((k) => {
     const [i, j] = k.split(",").map(Number);
@@ -115,9 +137,8 @@ export function pondPlan(grid) {
     return best;
   };
   return {
-    size, x0, z0, water, island, key, cell, center, box, deep, nearest,
-    inside: (x, z) => has(water, x, z) || has(island, x, z),
-    wet: (x, z) => has(water, x, z),
+    size, x0, z0, water, island, bridge, beyond, key, cell, center, box, deep, nearest, wet,
+    inside: (x, z) => wet(x, z) || has(island, x, z),
     distance: (x, z) => (has(water, x, z) ? 0 : nearest(x, z).d),
   };
 }

@@ -10,7 +10,19 @@
 // Only seen: none of it joins the town's meshes, so collision, ground height and the rays that look
 // for the ground never meet it.
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { landGrid, shadeAt, forestSpots } from "./surroundings-layout.js";
+
+// a box without its bottom face (a stone on a bank is never seen from below), and without UVs
+function plainBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const index = [...g.index.array];
+  index.splice(18, 6); // the faces go +x, -x, +y, -y, +z, -z: drop -y
+  g.setIndex(index);
+  g.clearGroups();
+  g.deleteAttribute("uv");
+  return g;
+}
 
 // where the camera looks from (main.js: CAM_OFFSET): the pictures of the pine are taken from there
 const VIEW = new THREE.Vector3(0, -38, -42).normalize();
@@ -25,7 +37,9 @@ const SNOW_UP = "clamp((diffuseColor.a - 0.5) * 2.0, 0.0, 1.0)";
 // atlas, grassUV: { u0, u1, v0, v1 } — the town's texture and its plain grass in it
 // pine: { geometry, material } — the town's pine, its foot at the origin (or null: no forest)
 // renderer: to take the pictures of the pine; coverSnow(material, up): the town's Christmas snow
-export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, coverSnow }) {
+// stream: what the town's pond is made of, for the stream past the edge (ground.streams):
+//   { water, bed, bank (materials), stoneColors, waterY, bedY }
+export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, coverSnow, stream }) {
   const group = new THREE.Group();
   group.name = "Surroundings";
   const own = []; // made here, freed by dispose()
@@ -47,7 +61,7 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   );
   for (let j = 0; j < zs.length - 1; j++)
     for (let i = 0; i < cols - 1; i++) {
-      if (land.inTown(i, j)) continue;
+      if (land.open(i, j)) continue;
       const a = j * cols + i, b = a + 1, c = a + cols + 1, d = a + cols;
       index.push(a, d, c, a, c, b); // cut from a to c, as surfaceAt reads it
     }
@@ -63,8 +77,73 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   const landMaterial = keep(new THREE.MeshLambertMaterial(grass ? { map: keep(grass), vertexColors: true } : { color: "#5cc87a", vertexColors: true }));
   const landMesh = new THREE.Mesh(landGeometry, landMaterial);
   landMesh.name = "SurroundingLand";
-  landMesh.receiveShadow = true; // the town's border pines still shade it
+  landMesh.receiveShadow = true; // the town's edge still shades it
   group.add(landMesh);
+  const drawn = [landMesh];
+
+  // ---- the stream past the town's edge: as the town's pond is built, water over a bed between
+  // earth banks, with stones along the banks near the town (farther out the mist has them) ----
+  if (g.streams && stream) {
+    const quads = { water: [], bed: [], bank: [] };
+    const flat = (r, y) => new THREE.PlaneGeometry(r.x1 - r.x0, r.z1 - r.z0).rotateX(-Math.PI / 2).translate((r.x0 + r.x1) / 2, y, (r.z0 + r.z1) / 2);
+    // a bank from (ax, az) to (bx, bz), facing the water on `side` (+1: toward +x or +z)
+    const bank = (ax, az, bx, bz, side) => {
+      const len = Math.hypot(bx - ax, bz - az), h = g.y - stream.bedY;
+      const w = new THREE.PlaneGeometry(len, h);
+      if (ax === bx) w.rotateY(side > 0 ? Math.PI / 2 : -Math.PI / 2);
+      else if (side < 0) w.rotateY(Math.PI);
+      quads.bank.push(w.translate((ax + bx) / 2, stream.bedY + h / 2, (az + bz) / 2));
+    };
+    for (const r of g.streams) {
+      quads.water.push(flat(r, stream.waterY));
+      quads.bed.push(flat(r, stream.bedY));
+    }
+    const [east, north] = g.streams;
+    bank(east.x0, east.z0, east.x1, east.z0, 1); // its north bank, to the bend
+    bank(east.x0, east.z1, north.x1, east.z1, -1); // its south bank, round the bend
+    bank(north.x0, north.z0, north.x0, east.z0, 1); // up the valley: the west bank
+    bank(north.x1, north.z0, north.x1, north.z1, -1); // and the east bank
+    const add = (geos, material, name) => {
+      const mesh = new THREE.Mesh(keep(mergeGeometries(geos)), material);
+      geos.forEach((q) => q.dispose());
+      mesh.name = name;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      drawn.push(mesh);
+    };
+    add(quads.water, stream.water, "SurroundingStream");
+    add(quads.bed, stream.bed, "SurroundingStreamBed");
+    add(quads.bank, stream.bank, "SurroundingStreamBank");
+    // stones along the banks' tops, in the pond's colours, out to where the mist takes them
+    const stones = [];
+    const c = new THREE.Color();
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const line = (ax, az, bx, bz, inward) => {
+      const len = Math.hypot(bx - ax, bz - az);
+      for (let s = 0.5; s < Math.min(len, 34); s += 1.2) {
+        const t = s / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        const w = 0.7 + rnd() * 0.5, h = 0.35 + rnd() * 0.3, d = 0.6 + rnd() * 0.4;
+        const along = ax === bx;
+        const box = plainBox(along ? d : w, h, along ? w : d).rotateY((rnd() - 0.5) * 0.5);
+        box.translate(x + (along ? inward * 0.15 : 0), g.y - 0.1 + h / 2, z + (along ? 0 : inward * 0.15));
+        c.set(stream.stoneColors[Math.floor(rnd() * stream.stoneColors.length)]);
+        box.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: box.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+        stones.push(box);
+      }
+    };
+    line(east.x0, east.z0, east.x1, east.z0, 1);
+    line(east.x0, east.z1, north.x1, east.z1, -1);
+    line(north.x0, east.z0, north.x0, north.z0, 1);
+    line(north.x1, east.z1, north.x1, north.z0, -1);
+    const stoneMaterial = keep(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    const stoneMesh = new THREE.Mesh(keep(mergeGeometries(stones)), stoneMaterial);
+    stones.forEach((s) => s.dispose());
+    stoneMesh.name = "SurroundingStreamStones";
+    stoneMesh.receiveShadow = true; // (a shadow a few pixels wide, drawn again every frame: not worth it)
+    group.add(stoneMesh);
+    drawn.push(stoneMesh);
+  }
 
   // ---- the forest: pictures of the pine ----
   if (pine) {
@@ -107,7 +186,7 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
 
   return {
     group,
-    drawn: [landMesh], // for the town's Christmas snow and rain shine
+    drawn, // the land and the stream, for the town's Christmas snow and rain shine
     // the rain darkens the town (k: 1 dry .. 0.82 soaked); the land goes with it, the forest's pictures here
     wet(k) {
       forestMaterial?.color.setScalar(k);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REACH, FLAT, FOREST, EDGE_GAP, SOUTH_GAP, noise, distanceOut, heightAt, shadeAt, landGrid, forestSpots } from "../src/surroundings-layout.js";
-import { TILE } from "../src/town-pond.js";
+import { REACH, FLAT, FOREST, EDGE_GAP, SOUTH_GAP, noise, distanceOut, heightAt, shadeAt, landGrid, forestSpots, streamLegs } from "../src/surroundings-layout.js";
+import { STREAM, TILE } from "../src/town-pond.js";
 
 // the town's ground as it is once loaded: 26 tiles across, from the top of the model down to the fair
 const g = { x0: -13 * TILE, x1: 13 * TILE, z0: -50, z1: 96.15, y: 1.282 };
@@ -40,14 +40,14 @@ test("the grid has lines on the town's edges and leaves exactly the town's groun
   let open = 0;
   for (let j = 0; j < land.zs.length - 1; j++)
     for (let i = 0; i < land.xs.length - 1; i++)
-      if (land.inTown(i, j)) open += (land.xs[i + 1] - land.xs[i]) * (land.zs[j + 1] - land.zs[j]);
+      if (land.open(i, j)) open += (land.xs[i + 1] - land.xs[i]) * (land.zs[j + 1] - land.zs[j]);
   assert.ok(near(open, (g.x1 - g.x0) * (g.z1 - g.z0)));
   assert.ok(land.xs[0] <= g.x0 - REACH + 1e-6 && land.zs.at(-1) >= g.z1 + REACH - 1e-6);
 });
 
 test("the land is light: a few thousand triangles for all of it", () => {
   let squares = 0;
-  for (let j = 0; j < land.zs.length - 1; j++) for (let i = 0; i < land.xs.length - 1; i++) if (!land.inTown(i, j)) squares++;
+  for (let j = 0; j < land.zs.length - 1; j++) for (let i = 0; i < land.xs.length - 1; i++) if (!land.open(i, j)) squares++;
   assert.ok(squares * 2 < 4000, `${squares * 2} triangles`);
 });
 
@@ -87,4 +87,40 @@ test("every pine has its foot in the land as drawn, even on a slope", () => {
 
 test("the forest is the same for every player", () => {
   assert.deepEqual(forestSpots(g, land), spots);
+});
+
+// with the stream past the town's edge
+const gs = { ...g, streams: streamLegs({ ...g, tile: TILE }) };
+const landS = landGrid(gs);
+
+test("the stream goes on past the town's edge from its row of tiles, east then north to the land's end", () => {
+  const [east, north] = gs.streams;
+  assert.equal(east.x0, g.x1);
+  assert.ok(Math.abs(east.z0 + TILE / 2 - STREAM.z) < 0.01 && Math.abs(east.z1 - east.z0 - TILE) < 1e-9);
+  assert.equal(north.x0, east.x1);
+  assert.ok(Math.abs(north.x1 - north.x0 - TILE) < 1e-9);
+  assert.equal(north.z1, east.z1);
+  assert.equal(north.z0, landS.zs[0]); // as far as the land goes
+});
+
+test("the land opens exactly over the stream, and meets it at the grass's height", () => {
+  for (const r of gs.streams) {
+    let open = 0;
+    for (let j = 0; j < landS.zs.length - 1; j++)
+      for (let i = 0; i < landS.xs.length - 1; i++)
+        if (landS.open(i, j) && landS.xs[i] >= r.x0 - 1e-6 && landS.xs[i + 1] <= r.x1 + 1e-6 && landS.zs[j] >= r.z0 - 1e-6 && landS.zs[j + 1] <= r.z1 + 1e-6)
+          open += (landS.xs[i + 1] - landS.xs[i]) * (landS.zs[j + 1] - landS.zs[j]);
+    assert.ok(near(open, (r.x1 - r.x0) * (r.z1 - r.z0)));
+    for (let t = 0; t <= 1; t += 0.05) {
+      const x = r.x0 + (r.x1 - r.x0) * t;
+      for (const z of [r.z0, r.z1]) if (z > landS.zs[0]) assert.ok(near(landS.surfaceAt(x, z), g.y), `bank at ${x}, ${z}`);
+    }
+  }
+});
+
+test("the forest keeps off the stream, and the valley along it stays low", () => {
+  const spotsS = forestSpots(gs, landS);
+  for (const p of spotsS) for (const r of gs.streams) assert.ok(p.x < r.x0 - EDGE_GAP + 1e-6 || p.x > r.x1 + EDGE_GAP - 1e-6 || p.z < r.z0 - EDGE_GAP + 1e-6 || p.z > r.z1 + EDGE_GAP - 1e-6, `pine at ${p.x}, ${p.z}`);
+  const [, north] = gs.streams;
+  for (let z = g.z0 - 60; z < g.z0; z += 5) assert.ok(heightAt(north.x0 - 2, z, gs) - g.y < 0.01 && heightAt(north.x0 - 2, z, gs) < heightAt(north.x0 - 30, z, gs) + 1e-6);
 });
