@@ -23,7 +23,7 @@ import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
-import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
+import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -3104,12 +3104,8 @@ function isFree(x, z, currentY, inTown = false) {
     inPond(x, z + BODY_RADIUS)
   )
     return false;
-  // the capybara is solid, but it moves: a step that takes you away from it is always allowed
-  const toCapy = Math.hypot(x - capy.mesh.position.x, z - capy.mesh.position.z);
-  if (toCapy < CAPY_RADIUS + BODY_RADIUS * 0.5 && toCapy < Math.hypot(pos.x - capy.mesh.position.x, pos.z - capy.mesh.position.z)) return false;
-  const toLucario = Math.hypot(x - lucario.mesh.position.x, z - lucario.mesh.position.z);
-  if (lucario.mesh.visible && toLucario < LUCARIO_RADIUS + BODY_RADIUS * 0.5 &&
-      toLucario < Math.hypot(pos.x - lucario.mesh.position.x, pos.z - lucario.mesh.position.z)) return false;
+  // (the pets don't block anyone: you walk past the capybara and Lucario as past the cats; they keep
+  // out of your way themselves)
   if (Math.abs(x - board.position.x) < 3.8 + BODY_RADIUS * 0.5 && Math.abs(z - board.position.z) < 0.5 + BODY_RADIUS * 0.5) return false;
   for (const p of lampPosts)
     if (

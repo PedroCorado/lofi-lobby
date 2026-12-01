@@ -4,7 +4,7 @@
 import * as THREE from "three";
 
 export const CAPY_NEAR = 4; // how close you must be to feed it
-export const CAPY_RADIUS = 1.5; // nobody walks through it
+export const CAPY_RADIUS = 1.5; // its body, for what keeps clear of it (Lucario); trainers walk past it
 
 export const PHRASES = [
   "Nossa, um capim. Que gesto inédito. Estou comovida.",
