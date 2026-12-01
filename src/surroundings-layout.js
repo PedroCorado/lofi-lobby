@@ -7,6 +7,8 @@
 // Light on purpose, for weak computers and phones: the land is a grid whose lines are close by the town
 // and farther apart the farther out (where the mist hides the detail), and the forest is drawn as
 // pictures of the town's pine, two triangles each (src/surroundings.js).
+// The pond's creeks go on out here (src/creeks.js): the land lies low along them, in valleys.
+import { nearestCreek } from "./creeks.js";
 
 // the land's grid lines past each side of the town, from its edge outward: close where the land meets
 // the town and starts to rise, wider and wider beyond (their sum is how far the land goes)
@@ -69,8 +71,20 @@ export function heightAt(x, z, g) {
   if (grow <= 0) return g.y;
   const south = smoothstep((z - g.z1 + 8) / 26); // 0 to the north and the sides .. 1 well to the south
   const tall = (8 + Math.min(d, 95) * 0.3) * (1 - (1 - SOUTH_CALM) * south);
-  return g.y + grow * tall * hills(x / 26, z / 26) * (1 - wayOpen(x, z, g));
+  // two mountains to the northeast, the creek coming in runs down between them
+  let peaks = 0;
+  for (const m of MOUNTAINS) {
+    const r = Math.hypot(x - m.x, z - m.z) / m.r;
+    if (r < 1) peaks += m.h * (1 - r * r) ** 2;
+  }
+  // (level along a way out: the road to the farm, the path to the Lago)
+  const high = (grow * tall * hills(x / 26, z / 26) + smoothstep((d - FLAT) / 8) * peaks) * (1 - wayOpen(x, z, g));
+  // the creeks run in valleys: the land lies low along them, and rises away from them
+  return g.y + high * smoothstep((nearestCreek(x, z).d - VALLEY) / 14);
 }
+// the mountains the creek coming in passes between (src/creeks.js): centre, radius, height
+export const MOUNTAINS = [{ x: 46, z: -37, r: 15, h: 20 }, { x: 75, z: -12, r: 17, h: 26 }];
+export const VALLEY = 3.5; // how far from a creek's middle the land stays level, for its banks
 
 // darker down in the valleys and in patches, so the hills read from above; never at the town's edge
 // (there it must meet the town's grass unseen)
@@ -144,6 +158,7 @@ export function forestSpots(g, land = landGrid(g), seed = 12) {
         pz = z + (jz - 0.5) * STEP * 0.85;
       const d = distanceOut(px, pz, g);
       if (d < EDGE_GAP || d > FOREST) continue;
+      if (nearestCreek(px, pz).d < VALLEY + 3) continue; // not in a creek, nor on its banks
       if (pz > g.z1 && pz - g.z1 < SOUTH_GAP) continue;
       if (wayOpen(px, pz, g) > 0.15) continue; // the way out stays clear
       const grove = noise(px / 22 + 70.5, pz / 22 - 30.5) > 0.56;

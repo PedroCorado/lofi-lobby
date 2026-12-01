@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile, walkable } from "./town-pond.js";
+import { POND, SOUTH, TILE, WALK, pondPlan, pathTile, walkable } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -55,7 +55,12 @@ import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollo
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
 import { createSurroundings } from "./surroundings.js";
 import { createTownEdge } from "./town-edge.js";
-import { edgeLayout } from "./town-edge-layout.js";
+import { BANK, BRIDGE, PIER, creekCells, creekOpenings, inCreek, nearestOpenCreek, openCreek } from "./creeks.js";
+import { creekGeometries } from "./creek-mesh.js";
+import { bridgeGeometries } from "./bridge.js";
+import { pierGeometries } from "./pier.js";
+import { tileTexture } from "./nature-kit.js";
+import { EDGE, edgeLayout } from "./town-edge-layout.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -634,10 +639,14 @@ function reshapeTown(root) {
   for (const o of [...waterMeshes, ...edgeMeshes, ...rim]) o.removeFromParent();
   waterMeshes.clear();
   edgeMeshes.clear();
+  // the tiles the creeks cut (src/creeks.js): drawn again below, sinking to their banks
+  const xs0 = tiles.map((t) => t.x), zs0 = tiles.map((t) => t.z);
+  const townGround = { x0: Math.min(...xs0) - TILE / 2, x1: Math.max(...xs0) + TILE / 2, z0: Math.min(...zs0) - TILE / 2, z1: SOUTH.z1 + TILE };
+  const creek = new Set([...creekCells(pond, townGround)].filter((k) => !pond.water.has(k) && !pond.island.has(k)));
   for (const t of tiles) {
     const k = pond.key(...pond.cell(t.x, t.z));
     const sunk = t.top < top - 0.01 && t.x > POND.keep.x0 - 1 && t.x < POND.keep.x1 + 1 && t.z > POND.keep.z0 - 1 && t.z < POND.keep.z1 + 1;
-    if (pond.water.has(k) || sunk) t.o.removeFromParent(), byCell.delete(k);
+    if (pond.water.has(k) || creek.has(k) || sunk) t.o.removeFromParent(), byCell.delete(k);
   }
   // the ground: every cell of the grid that has no tile yet, from the old pond down to the end
   const xs = tiles.map((t) => t.x);
@@ -649,7 +658,7 @@ function reshapeTown(root) {
     for (let j = j0; j <= j1; j++) {
       const k = pond.key(i, j);
       const [x, z] = pond.center(i, j);
-      if (pond.water.has(k)) continue;
+      if (pond.water.has(k) || creek.has(k)) continue;
       const path = pathTile(x, z);
       const had = byCell.get(k);
       if (had && !path) continue; // the model's own ground stays, but where a way goes
@@ -670,7 +679,8 @@ function reshapeTown(root) {
     bed.push(quad(TILE, TILE).translate(x, POND.bedY, z));
     surface.push(quad(TILE, TILE).translate(x, POND.waterY, z));
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (pond.water.has(pond.key(i + di, j + dj))) continue;
+      // (toward a creek's tiles, their own banks meet the pond: src/creek-mesh.js)
+      if (pond.water.has(pond.key(i + di, j + dj)) || creek.has(pond.key(i + di, j + dj))) continue;
       // the side toward the land: an earth wall down to the bed, and stones along its top
       const ex = x + (di * TILE) / 2,
         ez = z + (dj * TILE) / 2;
@@ -714,13 +724,42 @@ function reshapeTown(root) {
     copyOf(road[n], t.x, t.z);
     t.o.removeFromParent();
   }
+  // the creeks (src/creeks.js): their tiles again, sinking down earthy banks to a bed, the town's grass
+  // (and sand where a way goes) on them, and the water at the pond's level, which shows where they dip
+  const uvRect = (o) => {
+    const uv = o.geometry.attributes.uv, us = [], vs = [];
+    for (let n = 0; n < uv.count; n++) us.push(uv.getX(n)), vs.push(uv.getY(n));
+    return { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) };
+  };
+  if (creek.size) {
+    const cut = creekGeometries({
+      cells: creek,
+      sand: new Set([...creek].filter((k) => pathTile(...pond.center(...k.split(",").map(Number))))),
+      grid: pond, top, bedY: POND.bedY, waterY: POND.waterY,
+      // no ground on that side: the pond's water, or past the town's edge
+      open: (i, j) => pond.water.has(pond.key(i, j)) || !byCell.has(pond.key(i, j)),
+    });
+    const ground = (map) => new THREE.MeshLambertMaterial(map ? { map, vertexColors: true } : { color: "#5cc87a", vertexColors: true });
+    if (cut.grass) addMesh(inRoot([cut.grass]), ground(tileTexture(atlas, uvRect(grass.o))), "CreekBanks", false);
+    if (cut.sand) addMesh(inRoot([cut.sand]), ground(tileTexture(atlas, uvRect(sand.o))), "CreekBanksWay", false);
+    if (cut.banks.length) addMesh(inRoot(cut.banks), new THREE.MeshLambertMaterial({ color: pondBankMaterial.color, side: THREE.DoubleSide }), "CreekBankWalls", false);
+    if (cut.water.length) waterMeshes.add(addMesh(inRoot(cut.water), waterMaterial, "CreekWater", false));
+    // the bridge on the east side way, the pier on the west one: part of the town, so the rays find
+    // their decks over the water; their rails (and the pier's crates) are what nobody walks through
+    const bridge = bridgeGeometries({ ...BRIDGE, y: top });
+    const pier = pierGeometries(PIER, top, POND.bedY);
+    addMesh(inRoot(bridge.geometries), townSolidMaterial, "Bridge");
+    addMesh(inRoot(pier.geometries), townSolidMaterial, "Pier");
+    for (const r of [...bridge.rails, ...pier.solids]) solidBoxes.push(new THREE.Box3(new THREE.Vector3(r.x0, top, r.z0), new THREE.Vector3(r.x1, top + 4, r.z1)));
+  }
   // trees: the groves and the island's pine. The model's own pines, a square of rows two deep around
   // the town, come out: the town's edge is now fences, rocks and trees (src/town-edge-layout.js)
   const pine = pines[0];
-  for (const [x, z, s, turn] of POND_GROVE) copyOf(pine, x, z, turn, s);
+  const dry = ([x, z]) => !inCreek(x, z, BANK + 1.6); // nothing stands in a creek or on its banks
+  for (const [x, z, s, turn] of POND_GROVE.filter(dry)) copyOf(pine, x, z, turn, s);
   islandPine = copyOf(pine, POND.island.x, POND.island.z, 0.6, 0.7);
   for (const p of pines) p.o.removeFromParent();
-  if (flowers.length) POND_FLOWERS.forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
+  if (flowers.length) POND_FLOWERS.filter(dry).forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
   root.updateMatrixWorld(true);
 }
 let islandPine = null; // the Christmas tree, in December
@@ -757,6 +796,7 @@ function surroundTown(root) {
     pine: pieceOf(root, /TreePine/),
     renderer,
     coverSnow: (material, up) => snow.coverMaterial(material, up),
+    creeks: { water: waterMaterial, waterY: POND.waterY }, // the creeks go on past the town's edge
   });
   lobbyRoot.add(surroundings.group);
 }
@@ -768,7 +808,10 @@ function edgeTown(root) {
   townEdge?.dispose();
   root.updateMatrixWorld(true);
   const y = new THREE.Box3().setFromObject(grassTile).max.y; // the grass's height
-  townEdge = createTownEdge({ layout: edgeLayout(), y, atlas, pine: pieceOf(root, /TreePine/) });
+  // the edge opens where the creeks go through it (src/creeks.js)
+  const line = WALK.x1 + EDGE;
+  const openings = [...creekOpenings(line, "east"), ...creekOpenings(-line, "west")];
+  townEdge = createTownEdge({ layout: edgeLayout(openings), y, atlas, pine: pieceOf(root, /TreePine/) });
   lobbyRoot.add(townEdge.group);
 }
 
@@ -1290,7 +1333,7 @@ const FAIR_POSTS = [
   [25, 69, WHEEL],
   [8.5, 85.5, WHEEL],
   // the pond's south shore, lighting the water from the fair's side
-  [-17.6, 60, POND_MIDDLE],
+  [-15.6, 61, POND_MIDDLE], // (off the pier's corner, src/pier.js)
   [17.6, 60, POND_MIDDLE],
 ];
 const fairPosts = FAIR_POSTS.map(([x, z, ride]) => {
@@ -1411,7 +1454,7 @@ const BENCH_SPOTS = [
   // on the pond's sides, on the grass between the water and the side ways, looking at the water: at the
   // middle of the shore's long straight stretch (z 29.5..39.7, src/town-pond.js), clear of its stones
   [-15.3, 34.6, "right", true],
-  [15.3, 34.6, "left", true],
+  [15.3, 37.4, "left", true], // (below the creek coming in, src/creeks.js)
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
@@ -2448,7 +2491,7 @@ function groundHeight(x, z) {
 // A point is "open" if the ground is flat within radius r (nothing tall nearby)
 function isOpen(x, z, r) {
   // a lamp post doesn't sit right next to a mailbox/sign/fence or in the pond
-  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onRide(x, z, r + 1.5)) return false;
+  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onRide(x, z, r + 1.5) || inCreek(x, z, r + BANK)) return false;
   const y = groundHeight(x, z);
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
@@ -7034,9 +7077,12 @@ function fishSpot() {
   const { min, max } = pondBox;
   // the closest water: on the pond's tiles, or in its box
   const w = pond?.nearest(x, z);
-  const cx = w ? w.x : THREE.MathUtils.clamp(x, min.x, max.x),
+  let cx = w ? w.x : THREE.MathUtils.clamp(x, min.x, max.x),
     cz = w ? w.z : THREE.MathUtils.clamp(z, min.z, max.z);
-  const d = Math.hypot(cx - x, cz - z);
+  let d = Math.hypot(cx - x, cz - z);
+  // or a creek's open water, if it is closer: from its banks, the bridge or the pier (src/creeks.js)
+  const c = nearestOpenCreek(x, z, FISH_NEAR);
+  if (c && (!(d <= FISH_NEAR) || c.d < d)) (cx = c.x), (cz = c.z), (d = c.d);
   if (!d || d > FISH_NEAR) return null;
   const [fx, fz] = FACING[face];
   if ((fx * (cx - x) + fz * (cz - z)) / d < 0.5) return null;
@@ -7084,7 +7130,13 @@ function castHere(minutes) {
   if (!s) return;
   const [fx, fz] = FACING[s.face];
   let tx, tz;
-  if (sceneId === HOME) {
+  const creekWater = sceneId === HOME && nearestOpenCreek(s.x, s.z, FISH_NEAR);
+  if (creekWater && !(pond?.nearest(s.x, s.z).d < creekWater.d)) {
+    // a creek: a few steps out, as far as its open water goes that way
+    let out = s.d + 0.4;
+    for (let d = out; d <= s.d + 3.5 && openCreek(s.x + fx * d, s.z + fz * d); d += 0.2) out = d;
+    (tx = s.x + fx * out), (tz = s.z + fz * out);
+  } else if (sceneId === HOME) {
     const { min, max } = pondBox;
     tx = THREE.MathUtils.clamp(s.x + fx * (s.d + 3.5), min.x + 1.5, max.x - 1.5);
     tz = THREE.MathUtils.clamp(s.z + fz * (s.d + 3.5), min.z + 1.5, max.z - 1.5);
