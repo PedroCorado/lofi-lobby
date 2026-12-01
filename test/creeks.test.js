@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CREEKS, CREEK_LINES, BANK, BRIDGE, PIER, nearestCreek, inCreek, creekCut, openCreek, nearestOpenCreek, creekCells, creekOpenings } from "../src/creeks.js";
+import { CREEKS, CREEK_LINES, BANK, BRIDGE, PIER, nearestCreek, inCreek, creekCut, openCreek, nearestOpenCreek, creekCells, creekOpenings, creekStoneSpots, stoneFree } from "../src/creeks.js";
 import { TILE, TOWN_GRID, WALK, pondPlan, pathTile, walkable } from "../src/town-pond.js";
 import { EDGE } from "../src/town-edge-layout.js";
 const FISH_NEAR = 2.4; // src/fishing.js (it loads its CSS, so the tests can't import it)
@@ -100,4 +100,25 @@ test("out past the edge they run in valleys: the land is low along them, and the
   assert.notEqual(side(a), side(b));
   // and the forest keeps off them
   for (const p of forestSpots(g, landGrid(g))) assert.ok(nearestCreek(p.x, p.z).d >= VALLEY + 3 - 1e-9);
+});
+
+test("stones line both sides of the creeks' water, but not where the bridge and the pier cross, nor in the pond", () => {
+  const stones = creekStoneSpots((x, z) => stoneFree(x, z) && !pond.inside(x, z));
+  const sideOf = (s) => {
+    const p = lineOf(s.creek).reduce((a, q) => (Math.abs(q.s - s.s) < Math.abs(a.s - s.s) ? q : a));
+    return Math.sign((s.x - p.x) * p.nx + (s.z - p.z) * p.nz);
+  };
+  // in the town (|x| < 32): the creek coming in is long, the one going out mostly under the pier
+  for (const [name, least] of [["in", 8], ["out", 2]])
+    for (const side of [1, -1]) {
+      const n = stones.filter((s) => s.creek === name && Math.abs(s.x) < 32 && sideOf(s) === side).length;
+      assert.ok(n >= least, `${name} side ${side}: ${n}`);
+    }
+  for (const s of stones) {
+    assert.ok(stoneFree(s.x, s.z));
+    // on the bank, just past the water: a trainer stopped by them is still within reach to fish
+    const c = nearestCreek(s.x, s.z);
+    assert.ok(c.d > c.hw - 0.05 && c.d - c.hw < 0.8, `stone ${c.d - c.hw} from the water`);
+  }
+  assert.deepEqual(creekStoneSpots(stoneFree), creekStoneSpots(stoneFree)); // the same for everyone
 });
