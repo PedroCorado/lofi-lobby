@@ -31,7 +31,7 @@ import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
-import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
+import { POND, SOUTH, TILE, pondPlan, pathTile, walkable } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
@@ -54,6 +54,8 @@ import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-wal
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
 import { createSurroundings } from "./surroundings.js";
+import { createTownEdge } from "./town-edge.js";
+import { edgeLayout } from "./town-edge-layout.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -491,6 +493,7 @@ function prepareTown(fbx) {
     townBox = new THREE.Box3().setFromObject(fbx); // now down to the fair
     clearFairGround(fbx);
     surroundTown(fbx);
+    edgeTown(fbx);
     lobbyRoot.add(fbx);
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
@@ -543,6 +546,7 @@ function prepareTown(fbx) {
     placeOwl();
     mergeTown(fbx);
     if (surroundings) townDrawn.push(...surroundings.drawn); // snowy at Christmas, shiny in the rain, like the town
+    if (townEdge) townDrawn.push(...townEdge.drawn);
     seeThrough(lobbyRoot); // the town, even while you're in another scene
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
     dressTownForChristmas(fbx);
@@ -635,8 +639,6 @@ function reshapeTown(root) {
     const sunk = t.top < top - 0.01 && t.x > POND.keep.x0 - 1 && t.x < POND.keep.x1 + 1 && t.z > POND.keep.z0 - 1 && t.z < POND.keep.z1 + 1;
     if (pond.water.has(k) || sunk) t.o.removeFromParent(), byCell.delete(k);
   }
-  // (the model's inner row stops before the side ways: its last pine would hang over them)
-  for (const p of pines) if (pond.inside(p.x, p.z) || (p.z > 23 && Math.abs(p.x) < 30)) p.o.removeFromParent();
   // the ground: every cell of the grid that has no tile yet, from the old pond down to the end
   const xs = tiles.map((t) => t.x);
   const [i0] = pond.cell(Math.min(...xs), 0),
@@ -712,14 +714,12 @@ function reshapeTown(root) {
     copyOf(road[n], t.x, t.z);
     t.o.removeFromParent();
   }
-  for (const p of pines) if (p.x < FARM_ROAD_X && p.z > FARM_ROAD_ROWS[0] - 1 && p.z < FARM_ROAD_ROWS[2] + 1) p.o.removeFromParent();
-  // trees: the side rows of pines go on down, a row closes the bottom, the groves, the island's pine
-  const pine = pines.find((p) => p.o.parent) || pines[0];
-  const step = 5.13;
-  for (let z = 51.3; z < SOUTH.z1 - 2; z += step) for (const x of [-32.1, 32.1]) copyOf(pine, x, z, 0, 1);
-  for (let x = -26.9; x <= 26.95; x += step) copyOf(pine, x, SOUTH.z1 + 1.5, 0, 1);
+  // trees: the groves and the island's pine. The model's own pines, a square of rows two deep around
+  // the town, come out: the town's edge is now fences, rocks and trees (src/town-edge-layout.js)
+  const pine = pines[0];
   for (const [x, z, s, turn] of POND_GROVE) copyOf(pine, x, z, turn, s);
   islandPine = copyOf(pine, POND.island.x, POND.island.z, 0.6, 0.7);
+  for (const p of pines) p.o.removeFromParent();
   if (flowers.length) POND_FLOWERS.forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
   root.updateMatrixWorld(true);
 }
@@ -755,6 +755,17 @@ function surroundTown(root) {
     coverSnow: (material, up) => snow.coverMaterial(material, up),
   });
   lobbyRoot.add(surroundings.group);
+}
+// The town's edge (src/town-edge.js): fences, rocks and trees where the walkable town ends, beside
+// the town like the land around it, never in townMeshes (what stops a trainer is `walkable`)
+let townEdge = null;
+function edgeTown(root) {
+  if (!grassTile) return; // the code-built village keeps its own edges
+  townEdge?.dispose();
+  root.updateMatrixWorld(true);
+  const y = new THREE.Box3().setFromObject(grassTile).max.y; // the grass's height
+  townEdge = createTownEdge({ layout: edgeLayout(), y, atlas, pine: pieceOf(root, /TreePine/) });
+  lobbyRoot.add(townEdge.group);
 }
 
 // ---- The fair: carousel and Ferris wheel ----
@@ -2804,6 +2815,7 @@ function buildCatNavGrid() {
       z > townBox.max.z - 1.5
     )
       return false;
+    if (pond && !walkable(x, z)) return false; // the town's edge
     if (insideSolid(x, z, BODY_RADIUS * 0.9, BODY_RADIUS * 1.7)) return false;
     if (onRide(x, z, BODY_RADIUS)) return false; // cats walk around the rides, not through them
     if (
@@ -3284,13 +3296,8 @@ function isFree(x, z, currentY, inTown = false) {
   // other scenes are flat, with their own obstacles (no raycasts)
   if (sceneId === "cabana") return isCabinInteriorFree(x, z, BODY_RADIUS * 0.8);
   if (!inTown && sceneId !== HOME) return !!away() && !away().blocked(x, z, BODY_RADIUS * 0.8);
-  if (
-    x < townBox.min.x ||
-    x > townBox.max.x ||
-    z < townBox.min.z ||
-    z > townBox.max.z
-  )
-    return false;
+  // the town's edge (src/town-pond.js): the model town ends at its fences, rocks and trees
+  if (pond ? !walkable(x, z) : x < townBox.min.x || x > townBox.max.x || z < townBox.min.z || z > townBox.max.z) return false;
   if (insideSolid(x, z, BODY_RADIUS * 0.8, BODY_RADIUS * 1.6)) return false;
   if (onRide(x, z, BODY_RADIUS * 0.5)) return false; // the carousel is round, so not a box: you can walk all around it
   // pond: straight box (with the body width), not following the irregular stones
