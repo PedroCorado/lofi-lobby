@@ -1244,7 +1244,7 @@ const board = createBoard(lobbyRoot);
 board.position.set(BOARD_AT[0], 0, BOARD_AT[1]);
 // the newsstand (src/news.js): on the grass at the pond's top right corner, between the water and the side way
 const NEWSSTAND_AT = [16, 26.8];
-const fairSign = createFairSign(lobbyRoot); // the fair's sign, at the side of the way in
+const fairSign = createFairSign(lobbyRoot); // the fair's sign, at its bottom (src/fair-sign.js)
 const newsstand = createNewsstand(lobbyRoot);
 newsstand.root.position.set(NEWSSTAND_AT[0], 0, NEWSSTAND_AT[1]);
 
@@ -1340,6 +1340,9 @@ const BENCH_SPOTS = [
   // middle of the shore's long straight stretch (z 29.5..39.7, src/town-pond.js), clear of its stones
   [-15.3, 34.6, "right", true],
   [15.3, 37.4, "left", true], // (below the creek coming in, src/creeks.js)
+  // on the pond's south shore, where the fair's sign stood, looking at the water (seats 14 and 15, the
+  // last of the bench range: MAX_SEATS in worker/index.js)
+  [-9, 60.2, "up", true],
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {

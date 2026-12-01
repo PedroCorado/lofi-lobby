@@ -1,10 +1,11 @@
-// The fair's big sign: a board on two posts standing at the side of the way in, on the grass between the
-// pond and the rides (not an arch over the way), in the fair's candy-cane look (src/roller-coaster.js).
+// The fair's big sign: a board on two posts at the bottom of the fair, on the grass past the sand walk
+// behind the roller coaster, facing the camera (it stood on the pond's south shore, where a bench looks
+// at the water now), in the fair's candy-cane look (src/roller-coaster.js).
 // Its name is drawn on a canvas, on both sides, and glows at night with a row of bulbs. Built in code.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-export const FAIR_SIGN = { x: -10.5, z: 60.6, half: 4.6, name: "LOFI PARK" }; // half: from the middle to each post
+export const FAIR_SIGN = { x: 0, z: 92.9, half: 4.6, name: "LOFI PARK" }; // half: from the middle to each post
 
 const RED = "#c0392b",
   WHITE = "#f4efe4",
