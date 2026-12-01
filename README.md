@@ -90,6 +90,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Land around the town | Only seen, never walked: a grid of grass hills, fine by the town and coarse far out (~3,200 triangles), and a forest of pictures of the town's pine taken from the camera's fixed angle, two triangles a tree, one draw call (`src/surroundings.js`) | [ADR 024](docs/adr/024-land-around-the-town.md) |
 | Town's edge | Where to walk is a rectangle (`WALK`, `walkable` in `src/town-pond.js`) plus the path to the Lago; the edge around it is one line of fences, rocks and trees from the atlas (`src/town-edge-layout.js`, seeded), only seen, in 50-unit squares the camera skips | [ADR 025](docs/adr/025-the-towns-edge.md) |
 | Creeks, bridge and pier | Two creeks as smooth curves (`src/creeks.js`), in at the pond's top right and out at its bottom left: in the town their tiles are cut into sloping banks under a sheet of water (`src/creek-mesh.js`, in `waterMeshes`); a bridge and a raised fishing pier carry the side ways over them; outside they run down valleys, between two mountains | [ADR 026](docs/adr/026-creeks-bridge-and-fishing-pier.md) |
+| Santa's corner | At Christmas, at the bottom of the town: Santa a code-drawn billboard in his armchair, a sleigh, presents and a tree; the seat beside him (39) for a minute at most, which the room frees if a tab doesn't; sitting there hides the HUD, brings the camera closer and frames the screen for a photo, with a save button | [ADR 027](docs/adr/027-santas-corner.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -125,6 +126,9 @@ src/
   creek-mesh.js     the creeks cut into the town's ground: sloping banks and the water over them
   bridge.js         the wooden bridge on the east side way, over the creek coming in
   pier.js           the raised fishing pier on the west side way, over the creek going out
+  santa-layout.js   Santa's corner: where it stands, the seat beside him and its minute (pure, tested; the server reads it)
+  santa.js          Santa's corner, drawn in code: Santa, his armchair, sleigh, presents and tree
+  santa-photo.js    the Christmas frame and the save-photo button while you sit beside Santa
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets

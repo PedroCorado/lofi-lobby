@@ -37,6 +37,9 @@ import { createTownEdge } from "./town-edge.js";
 import { BANK, BRIDGE, PIER, creekCells, creekCut, creekOpenings, creekStoneSpots, inCreek, nearestOpenCreek, openCreek, stoneFree } from "./creeks.js";
 import { creekGeometries } from "./creek-mesh.js";
 import { bridgeGeometries } from "./bridge.js";
+import { SANTA, SANTA_SEAT, santaTimeUp } from "./santa-layout.js";
+import { createSantaCorner } from "./santa.js";
+import { createSantaPhoto } from "./santa-photo.js";
 import { pierGeometries } from "./pier.js";
 import { tileTexture } from "./nature-kit.js";
 import { EDGE, edgeLayout } from "./town-edge-layout.js";
@@ -303,7 +306,10 @@ function fitCamera() {
   camFit = narrow * tall;
 }
 // One zoom for every scene: the Lago zooms exactly like the town (it used to stop at the usual distance).
-const zoomNow = () => camZoom;
+// Beside Santa the camera comes closer, for the photo (src/santa-photo.js), without changing your zoom.
+const SANTA_ZOOM = 0.62;
+let santaClose = false;
+const zoomNow = () => (santaClose ? Math.min(camZoom, SANTA_ZOOM) : camZoom);
 function setZoom(z) {
   camZoom = THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
   try { localStorage.setItem("zoom", camZoom.toFixed(3)); } catch {}
@@ -467,6 +473,7 @@ function prepareTown(fbx) {
     placeCapybara();
     placeCapyWalk();
     placeOwl();
+    placeSanta();
     mergeTown(fbx);
     if (surroundings) townDrawn.push(...surroundings.drawn); // snowy at Christmas, shiny in the rain, like the town
     if (townEdge) townDrawn.push(...townEdge.drawn);
@@ -1232,6 +1239,9 @@ const FAIR_POSTS = [
   [-27.2, 40.5, POND_MIDDLE, 0.6],
   [27.2, 41, POND_MIDDLE, 0.6],
   [-9.5, -41.5, { x: 0, z: -48 }, 0.6],
+  // beside Santa's corner (src/santa-layout.js), between his tree and the fair's sign: whoever sits
+  // with him is lit from the front, for the photo
+  [-6.4, 93.9, SANTA.chair, 0.6],
 ];
 const fairPosts = FAIR_POSTS.map(([x, z, ride, dim = 0.8]) => {
   const p = createLampPost(x, z);
@@ -1359,6 +1369,8 @@ function seatSpot(id) {
   if (isWheelSeat(id)) return fairPlaced ? wheelSeat(id - WHEEL.firstSeat, roomNow(), wheel.root.position.y) : null;
   // a seat in the roller coaster's sleigh: at the station, or wherever it is on the track
   if (isCoasterSeat(id)) return fairPlaced ? coasterSeat(id - COASTER.firstSeat, roomNow(), coaster.root.position.y) : null;
+  // on the present beside Santa (src/santa-layout.js), looking at the camera
+  if (id === SANTA_SEAT) return sceneId === HOME ? { x: SANTA.seat.x, z: SANTA.seat.z + 0.35, y: santaGround + SIT_LIFT, dir: "down" } : null;
   if (id >= benches.length * SEATS_PER_BENCH) return null;
   const b = benches[id >> 1];
   if (!b) return null;
@@ -3565,6 +3577,7 @@ gl_Position.z = (feetClip.z / feetClip.w) * gl_Position.w;`,
 }
 const myFeet = useFeetDepth(sprite);
 const capyFeet = useFeetDepth(capy.mesh);
+
 for (const o of owls) o.feet = useFeetDepth(o.mesh);
 const lucario = createLucario();
 lobbyRoot.add(lucario.mesh, lucario.aura);
@@ -4020,7 +4033,58 @@ function nearestFreeSeat() {
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
   for (let i = 0; i < WHEEL.seats; i++) consider(WHEEL.firstSeat + i);
   for (let i = 0; i < COASTER.seats; i++) consider(COASTER.firstSeat + i); // only while it is at the station (board)
+  if (xmasOn) consider(SANTA_SEAT); // beside Santa, at Christmas
   return best;
+}
+
+// ---- Santa's corner, at Christmas (src/santa-layout.js, src/santa.js, src/santa-photo.js) ----
+// Santa in his armchair at the bottom of the town; the present beside him is a seat (SANTA_SEAT) where
+// anyone sits for a minute at most, in a Christmas frame for a photo. Shown with the decorations
+// (whenChristmas); its pieces are solid only while shown.
+const santaCorner = createSantaCorner();
+lobbyRoot.add(santaCorner.root);
+const santaFeet = useFeetDepth(santaCorner.santa);
+outOfLampShadows(santaCorner.santa);
+let santaGround = 0;
+let santaSolids = [];
+const santaPhoto = createSantaPhoto({
+  render: () => {
+    renderer.render(scene, camera);
+    return renderer.domElement;
+  },
+});
+let santaSince = 0;
+function placeSanta() {
+  santaGround = groundHeight(SANTA.chair.x, SANTA.chair.z);
+  santaCorner.root.position.y = santaGround;
+  santaCorner.root.updateMatrixWorld(true);
+  santaSolids = santaCorner.solids.map((b) => new THREE.Box3(new THREE.Vector3(b.x0, santaGround, b.z0), new THREE.Vector3(b.x1, santaGround + 4, b.z1)));
+  showSanta(xmasOn);
+}
+function showSanta(on) {
+  santaCorner.setOn(on);
+  for (const b of santaSolids) {
+    const at = solidBoxes.indexOf(b);
+    if (on && at < 0) solidBoxes.push(b);
+    if (!on && at >= 0) solidBoxes.splice(at, 1);
+  }
+  if (!on && mySeat === SANTA_SEAT) standUp(); // the decorations went away with Santa
+}
+whenChristmas((on) => showSanta(on));
+// each frame: Santa faces the camera like the trainers; your minute beside him, and its frame
+function updateSanta() {
+  if (santaCorner.root.visible) {
+    santaCorner.santa.rotation.set(camera.rotation.x * 0.5, 0, 0);
+    const p = santaCorner.santa.position;
+    setFeet(santaFeet, p.x, santaGround + p.y, p.z);
+  }
+  const beside = mySeat === SANTA_SEAT;
+  if (beside && !santaPhoto.isOn()) (santaSince = roomNow()), santaPhoto.show(NAME, santaSince);
+  if (!beside && santaPhoto.isOn()) santaPhoto.hide();
+  santaClose = beside;
+  if (!beside) return;
+  santaPhoto.update(roomNow());
+  if (santaTimeUp(santaSince, roomNow())) standUp(); // a minute, so the next one gets a turn
 }
 function sit(id) {
   const s = seatSpot(id);
@@ -4645,6 +4709,8 @@ function connect() {
       // you're not on the seat you asked for, so stand up; or the room still has you seated
       // after you stood up, so say it again
       if (m.id === myId) {
+        // the room freed your seat (your minute beside Santa was up): stand, without telling it back
+        if (m.freed) return void (mySeat === m.freed && standUp(false));
         if (m.n !== sitN) return;
         if (m.seat !== mySeat && mySeat >= 0) standUp(m.seat >= 0);
         else if (m.seat >= 0 && mySeat < 0) setTimeout(sendSeat, 1000);
@@ -6447,6 +6513,7 @@ function loop() {
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  updateSanta();
   showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
 
   carousel.update(roomNow(), dayAmount);

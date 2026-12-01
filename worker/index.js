@@ -5,7 +5,7 @@
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
 //                     | { t: "name", name } | { t: "gender", gender, cap }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
-//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
+//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, beside Santa 39 for a minute at most, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
 //                     { t: "capy" }   (feed the capybara)
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
@@ -35,7 +35,7 @@
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
-//                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
+//                     { t: "seat", id, seat, n, freed }   (who sits where; n only on a correction to the sender; freed: the room stood them up, their minute beside Santa was over)
 //                     { t: "ttt", game }
 //                     { t: "capy", at, until, lost, phrase }   (the capybara was fed: it sits from at to until, room clock;
 //                                                               lost = all its sitting before; phrase picks what it says.
@@ -114,7 +114,7 @@ const MAX_BYTES = 1024;
 const COORD_LIMIT = 500;
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
-const MAX_SEATS = TTT_SEAT_O + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38
+const MAX_SEATS = SANTA_SEAT + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38, beside Santa 39
 // The roller coaster runs in cycles by the room's clock (src/roller-coaster.js): it waits at the station
 // for BOARD_MS, then rides for RIDE_MS. Its seats can be taken only while it waits (plus a little for the trip).
 const COASTER_SEATS = [32, 37];
@@ -216,6 +216,7 @@ import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
+import { SANTA_SEAT, SANTA_GRACE_MS, santaTimeUp } from "../src/santa-layout.js";
 import { SCENES } from "../src/scenes.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
 
@@ -963,10 +964,13 @@ export class Room {
         const current = ws.deserializeAttachment();
         if (!current || current.left || ws.readyState !== 1) return;
         const prevSeat = current.seat ?? -1;
+        // the seat beside Santa is for a minute: whoever has had it longer gives it up now
+        if (room === HOME && seat === SANTA_SEAT) this.freeSanta(Date.now());
         if (seat >= 0 && this.players(room).some((q) => q.id !== current.id && q.seat === seat)) {
           seatReply(prevSeat);
           return;
         }
+        if (seat === SANTA_SEAT && prevSeat !== SANTA_SEAT) current.santaAt = Date.now();
         // nobody gets into the roller coaster's sleigh while it is out on the track
         if (room === HOME && seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== prevSeat && !coasterBoarding(Date.now())) {
           seatReply(prevSeat);
@@ -1481,6 +1485,18 @@ export class Room {
     try { ws.send(JSON.stringify({ t: "error", msg: `muted for spam, ${wait} left` })); } catch {}
   }
 
+  // Whoever has sat beside Santa past their minute (and the grace) stands up: everyone in the town is
+  // told, the sitter too, so a tab that missed its own minute stands then (`freed`).
+  freeSanta(now) {
+    for (const ws of this.openSockets()) {
+      const p = ws.deserializeAttachment();
+      if (!p || p.left || roomOf(p) !== HOME || p.seat !== SANTA_SEAT || !santaTimeUp(p.santaAt ?? 0, now, SANTA_GRACE_MS)) continue;
+      p.seat = -1;
+      ws.serializeAttachment(p);
+      this.broadcast({ t: "seat", id: p.id, seat: -1, freed: SANTA_SEAT }, undefined, HOME);
+    }
+  }
+
   async ensureHeartbeatAlarm() {
     if ((await this.state.storage.getAlarm()) == null) {
       await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
@@ -1506,6 +1522,7 @@ export class Room {
       if (now - lastSeen > HEARTBEAT_TIMEOUT_MS) stale.push(ws);
     }
     for (const ws of stale) this.leave(ws, 1000, "heartbeat timeout");
+    this.freeSanta(Date.now()); // nobody keeps the seat beside Santa, even with nobody waiting
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
