@@ -32,6 +32,7 @@ import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onC
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
+import { createSurroundings } from "./surroundings.js";
 
 // ---- Asset config (change here to use other files) ----
 const TOWN = {
@@ -421,6 +422,7 @@ function prepareTown(fbx) {
     reshapeTown(fbx);
     townBox = new THREE.Box3().setFromObject(fbx); // now down to the fair
     clearFairGround(fbx);
+    surroundTown(fbx);
     lobbyRoot.add(fbx);
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
@@ -458,6 +460,7 @@ function prepareTown(fbx) {
     placeCapyWalk();
     placeOwl();
     mergeTown(fbx);
+    if (surroundings) townDrawn.push(...surroundings.drawn); // snowy at Christmas, shiny in the rain, like the town
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
     dressTownForChristmas(fbx);
     markLampShadowsStale(); // the town, the lamps and everything around them just took their places
@@ -514,6 +517,7 @@ function reshapeTown(root) {
   for (const t of tiles) if (t.top > top - 0.01) counts.set(uvKey(t.o), (counts.get(uvKey(t.o)) || 0) + 1);
   const grassKey = [...counts].sort((a, b) => b[1] - a[1])[0][0];
   const grass = near(-20, 0, (t) => uvKey(t.o) === grassKey && t.top > top - 0.01);
+  grassTile = grass.o;
   const sand = near(1.28, 5.13, (t) => t.top > top - 0.01);
   // a copy of a model part, moved (dx, dz) in the world and turned/scaled about its own foot
   const copyOf = (src, x, z, turn = 0, scale = 1) => {
@@ -626,6 +630,33 @@ function reshapeTown(root) {
 }
 let islandPine = null; // the Christmas tree, in December
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
+let grassTile = null; // the plainest grass tile of the model: the land around the town is made of it
+
+// ---- The land around the town (src/surroundings.js) ----
+// Past the border pines the town used to end in the sky, an island floating in it. Hills and a pine
+// forest now go on to the horizon. They are only seen: they live beside the town in lobbyRoot, not in
+// it, so they never join townMeshes (collision, ground height, the cats' grid stay the town's own).
+let surroundings = null;
+function surroundTown(root) {
+  if (!grassTile) return; // the code-built village (the model didn't load) keeps its own edges
+  root.updateMatrixWorld(true);
+  const ground = new THREE.Box3(),
+    box = new THREE.Box3();
+  root.traverse((o) => o.isMesh && /^Mesh_Ground/i.test(o.name) && ground.union(box.setFromObject(o)));
+  const uv = grassTile.geometry.attributes.uv;
+  const us = [], vs = [];
+  for (let i = 0; i < uv.count; i++) us.push(uv.getX(i)), vs.push(uv.getY(i));
+  surroundings?.dispose();
+  surroundings = createSurroundings({
+    ground: { x0: ground.min.x, x1: ground.max.x, z0: ground.min.z, z1: ground.max.z, y: ground.max.y, tile: TILE },
+    atlas,
+    grassUV: { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) },
+    pine: pieceOf(root, /TreePine/),
+    renderer,
+    coverSnow: (material, up) => snow.coverMaterial(material, up),
+  });
+  lobbyRoot.add(surroundings.group);
+}
 
 // ---- The fair: carousel and Ferris wheel ----
 // The pines standing where the rides go (on the fair's terrace, below the pond) come out of the town
@@ -1908,7 +1939,7 @@ function prepareWet() {
       if (!m || m === waterMaterial || !m.isMeshLambertMaterial) return m;
       if (!swapped.has(m)) {
         const p = new THREE.MeshPhongMaterial({
-          map: m.map, color: m.color, alphaTest: m.alphaTest, side: m.side,
+          map: m.map, color: m.color, alphaTest: m.alphaTest, side: m.side, vertexColors: m.vertexColors,
           flatShading: m.flatShading, transparent: m.transparent, opacity: m.opacity,
           specular: "#000000", shininess: 40,
         });
@@ -1934,6 +1965,7 @@ function prepareWet() {
 const WET_SHINE = new THREE.Color("#8a96aa");
 function applyWet() {
   const k = 1 - 0.18 * rainAmount;
+  surroundings?.wet(k);
   const shine = (quality?.lights ?? true) ? rainAmount : 0;
   for (const { m, base } of wetMaterials) {
     m.color.copy(base).multiplyScalar(k);
