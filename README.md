@@ -137,6 +137,8 @@ src/
   cafe.js           the café: its front on the town's small house, and its inside
   cafe-layout.js    where the café's tables, seats and laptops stand (pure, tested)
   barista.js        the café's barista: the female trainer in a café uniform, and her routine
+  surroundings.js   the land around the town: grass hills and a forest of pine pictures (only seen)
+  surroundings-layout.js  the hills' heights, the land's grid and where the pines stand (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
