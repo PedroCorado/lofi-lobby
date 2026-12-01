@@ -127,6 +127,35 @@ export function nearestOpenCreek(x, z, max) {
   return best;
 }
 
+// The stones along a creek's water, both sides, as the pond's shore has: they tell you at a glance
+// you can't wade across. In the town they are walls, like the pond's (src/main.js); out past the edge,
+// only seen. keep(x, z, p, creek) decides which (p: the creek's point beside it); the draws don't depend on
+// it, so the stones don't shift when a rule changes. Each: { x, z, w, h, d, rot, tint (0..3), creek, s }.
+export const STONE_OFF = 0.5; // past the water's edge, down the bank: close enough to fish over them
+export function creekStoneSpots(keep = () => true, seed = 3) {
+  let state = seed >>> 0;
+  const rnd = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const out = [];
+  for (const line of CREEK_LINES) {
+    const next = [0, 0]; // per side, where the next stone goes along the creek
+    for (const p of line.pts)
+      [1, -1].forEach((side, k) => {
+        if (p.s < next[k]) return;
+        const gap = 0.72 + rnd() * 0.32, w = 0.75 + rnd() * 0.5, h = 0.38 + rnd() * 0.3, d = 0.6 + rnd() * 0.4, jitter = (rnd() - 0.5) * 0.5, tint = Math.floor(rnd() * 4);
+        next[k] = p.s + gap;
+        const r = p.hw + STONE_OFF;
+        const x = p.x + side * p.nx * r, z = p.z + side * p.nz * r;
+        if (!keep(x, z, p, line.name)) return;
+        // the long side along the creek (its way: (nz, -nx)), a little turned
+        out.push({ x, z, w, h, d, rot: Math.atan2(p.nx, p.nz) + jitter, tint, creek: line.name, s: p.s });
+      });
+  }
+  return out;
+}
+const near = (x, z, b, m) => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m;
+/** @returns {boolean} no stone here: the bridge and the pier, with the ways onto them */
+export const stoneFree = (x, z) => !near(x, z, BRIDGE, 0.9) && !near(x, z, { ...PIER, z0: PIER.z0 - PIER.ramp, z1: PIER.z1 + PIER.ramp }, 0.9);
+
 // The town's tiles the creeks cut: those within reach of their banks, on the town's ground
 // ({ x0, x1, z0, z1 }), on the grid (TOWN_GRID). Keys "i,j".
 export function creekCells(grid, ground) {

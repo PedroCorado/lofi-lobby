@@ -34,7 +34,7 @@ import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, co
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
 import { createSurroundings } from "./surroundings.js";
 import { createTownEdge } from "./town-edge.js";
-import { BANK, BRIDGE, PIER, creekCells, creekOpenings, inCreek, nearestOpenCreek, openCreek } from "./creeks.js";
+import { BANK, BRIDGE, PIER, creekCells, creekCut, creekOpenings, creekStoneSpots, inCreek, nearestOpenCreek, openCreek, stoneFree } from "./creeks.js";
 import { creekGeometries } from "./creek-mesh.js";
 import { bridgeGeometries } from "./bridge.js";
 import { pierGeometries } from "./pier.js";
@@ -650,6 +650,14 @@ function reshapeTown(root) {
     if (cut.sand) addMesh(inRoot([cut.sand]), ground(tileTexture(atlas, uvRect(sand.o))), "CreekBanksWay", false);
     if (cut.banks.length) addMesh(inRoot(cut.banks), new THREE.MeshLambertMaterial({ color: pondBankMaterial.color, side: THREE.DoubleSide }), "CreekBankWalls", false);
     if (cut.water.length) waterMeshes.add(addMesh(inRoot(cut.water), waterMaterial, "CreekWater", false));
+    // stones along the water, both sides, as on the pond's shore: walls, like the pond's (edgeMeshes)
+    const onGround = (x, z) => x > townGround.x0 && x < townGround.x1 && z > townGround.z0 && z < townGround.z1;
+    const creekStones = POND_STONES.map(() => []);
+    for (const s of creekStoneSpots((x, z) => onGround(x, z) && stoneFree(x, z) && pond.distance(x, z) > 1)) {
+      const y = top - (top - POND.bedY - 0.1) * creekCut(s.x, s.z);
+      creekStones[s.tint].push(new THREE.BoxGeometry(s.w, s.h, s.d).rotateY(s.rot).translate(s.x, y - 0.1 + s.h / 2, s.z));
+    }
+    creekStones.forEach((geos, n) => geos.length && edgeMeshes.add(addMesh(inRoot(geos), POND_STONES[n], "CreekEdge", false)));
     // the bridge on the east side way, the pier on the west one: part of the town, so the rays find
     // their decks over the water; their rails (and the pier's crates) are what nobody walks through
     const bridge = bridgeGeometries({ ...BRIDGE, y: top });
@@ -694,7 +702,7 @@ function surroundTown(root) {
     pine: pieceOf(root, /TreePine/),
     renderer,
     coverSnow: (material, up) => snow.coverMaterial(material, up),
-    creeks: { water: waterMaterial, waterY: POND.waterY }, // the creeks go on past the town's edge
+    creeks: { water: waterMaterial, waterY: POND.waterY, stoneColors: POND_STONES.map((m) => m.color) }, // the creeks go on past the town's edge
   });
   lobbyRoot.add(surroundings.group);
 }

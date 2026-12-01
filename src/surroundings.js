@@ -13,7 +13,18 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { landGrid, shadeAt, forestSpots } from "./surroundings-layout.js";
 import { tileTexture, rockGeometry } from "./nature-kit.js";
-import { CREEK_LINES, BANK } from "./creeks.js";
+import { CREEK_LINES, BANK, creekStoneSpots } from "./creeks.js";
+
+// a box without its bottom face (a stone on a bank is never seen from below), and without UVs
+function plainBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const index = [...g.index.array];
+  index.splice(18, 6); // the faces go +x, -x, +y, -y, +z, -z: drop -y
+  g.setIndex(index);
+  g.clearGroups();
+  g.deleteAttribute("uv");
+  return g.toNonIndexed();
+}
 
 // where the camera looks from (main.js: CAM_OFFSET): the pictures of the pine are taken from there
 const VIEW = new THREE.Vector3(0, -38, -42).normalize();
@@ -28,7 +39,7 @@ const SNOW_UP = "clamp((diffuseColor.a - 0.5) * 2.0, 0.0, 1.0)";
 // atlas, grassUV: { u0, u1, v0, v1 } — the town's texture and its plain grass in it
 // pine: { geometry, material } — the town's pine, its foot at the origin (or null: no forest)
 // renderer: to take the pictures of the pine; coverSnow(material, up): the town's Christmas snow
-// creeks: { water (the pond's material), waterY } — for the creeks past the town's edge
+// creeks: { water (the pond's material), waterY, stoneColors } — for the creeks past the town's edge
 export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, coverSnow, creeks }) {
   const group = new THREE.Group();
   group.name = "Surroundings";
@@ -76,10 +87,13 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   // town's edge it rises from the pond's level to the land's over a few steps, a little rapid ----
   if (creeks) {
     const inTown = (x, z) => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1;
-    const water = [], banks = { pos: [], uv: [], col: [] }, rocks = [];
+    const water = [], banks = { pos: [], uv: [], col: [] }, rocks = [], stones = [];
     const earth = new THREE.Color(0.62, 0.47, 0.33);
     let seed = 5;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // where each creek leaves the town, along it; the stones out to 42 past there
+    const leaves = Object.fromEntries(CREEK_LINES.map((l) => [l.name, l.pts.find((q) => !inTown(q.x, q.z))?.s ?? Infinity]));
+    const creekStones = creekStoneSpots((x, z, p, creek) => !inTown(x, z) && p.s - leaves[creek] < 42);
     for (const line of CREEK_LINES) {
       const first = line.pts.findIndex((q) => !inTown(q.x, q.z));
       if (first < 0) continue;
@@ -103,14 +117,29 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
           banks.uv.push((ix - g.x0) / g.tile, (g.z0 - iz) / g.tile, (ox - g.x0) / g.tile, (g.z0 - oz) / g.tile);
           banks.col.push(earth.r, earth.g, earth.b, 1, 1, 1);
         }
-        // a rock on a bank now and then near the town, and a few in the rapid
-        const s = q.s - run[0].s;
-        if ((k < edge && k % 3 === 1) || (s < 45 && k % 9 === 4)) {
-          const side = rnd() < 0.5 ? 1 : -1, off = k < edge ? (rnd() - 0.5) * q.hw * 1.4 : side * (q.hw + 0.2);
+        // a few rocks in the rapid, where the water climbs to the land
+        if (k < edge && k % 3 === 1) {
+          const off = (rnd() - 0.5) * q.hw * 1.4;
           const r = rockGeometry().scale(0.55 + rnd() * 0.5, 0.55 + rnd() * 0.4, 0.55 + rnd() * 0.5).rotateY(rnd() * 6.3);
           rocks.push(r.translate(q.x + q.nx * off, y - 0.15, q.z + q.nz * off));
         }
       });
+      // the stones along the water on both sides (as in the town: src/creeks.js), out to where the
+      // mist has them, each at the water's height beside it
+      const yAt = (s) => {
+        let k = 1;
+        while (k < run.length - 1 && run[k].s < s) k++;
+        const a = run[k - 1], b = run[k], t = Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s || 1)));
+        return ys[k - 1] + (ys[k] - ys[k - 1]) * t;
+      };
+      const c = new THREE.Color();
+      for (const st of creekStones.filter((q) => q.creek === line.name)) {
+        const box = plainBox(st.w, st.h, st.d).rotateY(st.rot);
+        box.translate(st.x, yAt(st.s) - 0.12 + st.h / 2, st.z);
+        c.copy(creeks.stoneColors[st.tint]);
+        box.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: box.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+        stones.push(box);
+      }
       const n = run.length, idx = [], bidx = [];
       for (let k = 0; k < n - 1; k++) {
         const a = 2 * k;
@@ -153,6 +182,10 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
     if (rocks.length) {
       mesh(mergeGeometries(rocks), keep(new THREE.MeshLambertMaterial({ map: atlas, flatShading: true })), "SurroundingCreekRocks");
       rocks.forEach((r) => r.dispose());
+    }
+    if (stones.length) {
+      mesh(mergeGeometries(stones), keep(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), "SurroundingCreekStones");
+      stones.forEach((s) => s.dispose());
     }
   }
 
