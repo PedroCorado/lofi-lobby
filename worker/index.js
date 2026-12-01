@@ -231,7 +231,7 @@ import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
-import { SANTA_SEAT, SANTA_GRACE_MS, santaTimeUp } from "../src/santa-layout.js";
+import { SANTA_SEAT, SANTA_GRACE_MS, santaRestLeft, santaTimeUp } from "../src/santa-layout.js";
 import { SCENES } from "../src/scenes.js";
 import { normalizeTrainer } from "../src/trainers.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
@@ -341,6 +341,7 @@ export class Room {
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
+    this.santaOff = new Map(); // ip -> when its last turn beside Santa ended (src/santa-layout.js, SANTA_REST_MS)
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
     this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
@@ -1019,7 +1020,18 @@ export class Room {
           seatReply(prevSeat);
           return;
         }
-        if (seat === SANTA_SEAT && prevSeat !== SANTA_SEAT) current.santaAt = Date.now();
+        // and a turn per IP: after it, a rest before sitting there again (no new minute by standing up
+        // and sitting back down, or by reconnecting)
+        if (room === HOME && seat === SANTA_SEAT && prevSeat !== SANTA_SEAT) {
+          const rest = santaRestLeft(this.santaOff.get(current.ip), Date.now());
+          if (rest > 0) {
+            seatReply(prevSeat);
+            ws.send(JSON.stringify({ t: "error", msg: `Santa needs a moment: sit with him again in ${Math.ceil(rest / 1000)} s` }));
+            return;
+          }
+          current.santaAt = Date.now();
+        }
+        if (prevSeat === SANTA_SEAT && seat !== SANTA_SEAT) this.santaRested(current.ip);
         // nobody gets into the roller coaster's sleigh while it is out on the track
         if (room === HOME && seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== prevSeat && !coasterBoarding(Date.now())) {
           seatReply(prevSeat);
@@ -1637,8 +1649,19 @@ export class Room {
       if (!p || p.left || roomOf(p) !== HOME || p.seat !== SANTA_SEAT || !santaTimeUp(p.santaAt ?? 0, now, SANTA_GRACE_MS)) continue;
       p.seat = -1;
       ws.serializeAttachment(p);
+      this.santaRested(p.ip);
       this.broadcast({ t: "seat", id: p.id, seat: -1, freed: SANTA_SEAT }, undefined, HOME);
     }
+  }
+
+  // an IP's turn beside Santa ended now: its rest starts (bounded, like the other maps per IP)
+  santaRested(ip) {
+    if (this.santaOff.size > 500) {
+      const now = Date.now();
+      for (const [k, off] of this.santaOff) if (!santaRestLeft(off, now)) this.santaOff.delete(k);
+      if (this.santaOff.size > 500) this.santaOff.clear();
+    }
+    this.santaOff.set(ip, Date.now());
   }
 
   async ensureHeartbeatAlarm() {
@@ -1827,6 +1850,7 @@ export class Room {
     const p = ws.deserializeAttachment();
     if (p && !p.left) {
       const wasTttSeat = isTttSeat(p.seat);
+      if (p.seat === SANTA_SEAT) this.santaRested(p.ip); // leaving is a turn ended too (no new minute by reconnecting)
       p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}

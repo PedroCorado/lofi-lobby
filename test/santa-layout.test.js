@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SANTA, SANTA_SEAT, SANTA_MS, SANTA_GRACE_MS, santaTimeUp, santaSecondsLeft, santaYear } from "../src/santa-layout.js";
+import { SANTA, SANTA_SEAT, SANTA_MS, SANTA_GRACE_MS, SANTA_REST_MS, photoName, santaRestLeft, santaTimeUp, santaSecondsLeft, santaYear } from "../src/santa-layout.js";
 import { SOUTH, WALK, walkable } from "../src/town-pond.js";
 import { FAIR_SIGN } from "../src/fair-sign.js";
 import { TTT_SEAT_O } from "../worker/tictactoe.js";
@@ -45,4 +45,26 @@ test("the corner stands where anyone can walk, at the bottom of the town: off th
   // the pieces don't stand in each other
   const chairX = [SANTA.chair.x - 1.7, SANTA.chair.x + 1.7], seatX = [SANTA.seat.x - 0.7, SANTA.seat.x + 0.7], sleighX = [SANTA.sleigh.x - 1.9, SANTA.sleigh.x + 2.1];
   assert.ok(sleighX[1] < chairX[0] && chairX[1] < seatX[0] + 0.5);
+});
+
+test("a turn per IP: after the seat beside Santa, a rest before sitting there again", () => {
+  const off = Date.UTC(2026, 11, 24, 20);
+  assert.equal(santaRestLeft(undefined, off), 0); // never sat: now
+  assert.equal(santaRestLeft(off, off), SANTA_REST_MS);
+  assert.equal(santaRestLeft(off, off + SANTA_REST_MS - 1), 1);
+  assert.equal(santaRestLeft(off, off + SANTA_REST_MS), 0);
+  // standing up and sitting straight back down can't start a new minute: the rest is at least as long
+  assert.ok(SANTA_REST_MS >= SANTA_MS);
+});
+
+test("the photo's name: no control, invisible or direction-changing characters, a name's length", () => {
+  const ch = (code) => String.fromCharCode(code);
+  assert.equal(photoName("Pedro"), "Pedro");
+  // a right-to-left override would turn the date around it into something else
+  assert.equal(photoName("ab" + ch(0x202e) + "cd"), "abcd");
+  for (const code of [0x0000, 0x001b, 0x007f, 0x00ad, 0x061c, 0x200b, 0x200e, 0x2066, 0x3164, 0xfeff]) assert.equal(photoName("a" + ch(code) + "b"), "ab", code.toString(16));
+  assert.equal(photoName(ch(0x200b) + "  "), "trainer");
+  assert.equal(photoName(null), "trainer");
+  assert.equal(photoName("x".repeat(40)).length, 16);
+  assert.equal(photoName("<img src=x onerror=alert(1)>"), "<img src=x onerr"); // only text on a canvas, never HTML
 });

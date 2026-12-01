@@ -9,6 +9,12 @@ export const SANTA_SEAT = 39;
 // next one GRACE later, if a tab didn't (asleep, or not playing by the rules)
 export const SANTA_MS = 60_000;
 export const SANTA_GRACE_MS = 5_000;
+// After your turn, a rest before you may sit there again, kept by the room per IP: standing up and
+// sitting straight back down (or reconnecting) would otherwise start a new minute every time, and one
+// player could keep the seat for good
+export const SANTA_REST_MS = 60_000;
+/** @returns {number} ms left before someone whose turn ended at `off` may sit beside Santa again (0: now) */
+export const santaRestLeft = (off, now) => Math.max(0, (off ?? -Infinity) + SANTA_REST_MS - now);
 
 // At the bottom of the town, left of the fair's sign, on the grass past the sand walk behind the
 // roller coaster, facing the camera (south). The camera looks north from the south: with nothing tall
@@ -36,3 +42,12 @@ export const santaYear = (t) => {
   const d = new Date(t);
   return d.getUTCMonth() === 0 ? d.getUTCFullYear() - 1 : d.getUTCFullYear();
 };
+
+// The name as the photo shows it: without control, invisible or direction-changing characters (the
+// room takes them out of names it shows; a name kept in this browser may still have them), and no
+// longer than a name can be. Drawn as text on the canvas, never as HTML.
+export const photoName = (name) =>
+  String(name ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g, "")
+    .trim()
+    .slice(0, 16) || "trainer";
