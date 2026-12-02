@@ -19,6 +19,7 @@ npm run deploy-your-own
 
 ## Working on the code
 
+- Read [docs/VISION.md](docs/VISION.md) before building anything a player sees or feels. If the idea does not fit, tell the person before writing code.
 - Check changes in the browser; anything multiplayer with two players (two tabs of one browser share a character: use a private window or a second browser).
 - Design decisions are ADRs in `docs/adr/`; the low-level design is the Architecture section of the `README.md`. Keep ADR entries in the `README.md` Architecture table ordered by ascending ADR number (before non-ADR references such as `SECURITY.md`).
 - The server trusts nothing from the client: keep the limits and cleaning in `worker/index.js` ([SECURITY.md](SECURITY.md)).
