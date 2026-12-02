@@ -11,6 +11,7 @@
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
+- **Huge requests can't fill the room's memory**: a like, the page-close beacon and GitHub's webhook read whatever body came, as long as it was sent without a size, before checking it (50 MB were read whole). Every body is now read within its limit and dropped as soon as it is past it ([ADR 031](docs/adr/031-request-bodies-read-within-a-limit.md)).
 - **Players standing in the pond after a deploy**: a spot saved before the town changed could be sent by a tab in the background (which had not checked it yet) or by a tab that loaded the old game again. The room now puts anyone who reports themselves inside the pond at the spawn, before the others see them, and a tab that keeps walking in the water is sent through a reload (at most once per IP every 5 minutes). Every tab also checks, on each connection and every 5 minutes, that it runs the build the site serves.
 
 ### Changed
