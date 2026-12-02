@@ -11,6 +11,7 @@
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
+- **A spam mute lasts as long as it should**: the room forgot every mute when it went to sleep, a few seconds after the last message, so a spammer only had to wait quietly, and longer mutes never came (every offence was 15 s again). Mutes are now kept, and they go up the steps (15 s, 1 min, 5 min, 30 min) as meant ([ADR 032](docs/adr/032-spam-mutes-outlive-hibernation.md)).
 - **Players standing in the pond after a deploy**: a spot saved before the town changed could be sent by a tab in the background (which had not checked it yet) or by a tab that loaded the old game again. The room now puts anyone who reports themselves inside the pond at the spawn, before the others see them, and a tab that keeps walking in the water is sent through a reload (at most once per IP every 5 minutes). Every tab also checks, on each connection and every 5 minutes, that it runs the build the site serves.
 
 ### Changed
