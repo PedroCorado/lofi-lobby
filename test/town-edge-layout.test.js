@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WALK, NORTH_GATE, walkable } from "../src/town-pond.js";
+import { WALK, NORTH_GATE, WEST_GATE, walkable } from "../src/town-pond.js";
 import { EDGE, SEGMENT, edgeRuns, edgeLayout, edgeTriangles } from "../src/town-edge-layout.js";
 import { SCENES, portalAt } from "../src/scenes.js";
 
@@ -72,4 +72,15 @@ test("it is a mix, and lighter than the two rows of pines it replaces (~148 x 10
 
 test("the same edge for every player", () => {
   assert.deepEqual(edgeLayout(), layout);
+});
+
+test("the road to the farm goes through the edge: nothing of it stands across the way west", () => {
+  const L = edgeLayout();
+  const across = (p) => p.x < WALK.x0 && p.z > WEST_GATE.z0 && p.z < WEST_GATE.z1;
+  for (const kind of ["posts", "rocks", "pines", "roundTrees", "bushes"]) for (const p of L[kind]) assert.ok(!across(p), `a ${kind} piece on the road at ${p.x}, ${p.z}`);
+  for (const r of L.rails) assert.ok(!across({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }), "a rail across the road");
+  // the farm's portal is reached from inside where anyone can walk, on the road
+  const farm = SCENES.lobby.portals.find((p) => p.to === "fazenda");
+  const z = (WEST_GATE.z0 + WEST_GATE.z1) / 2;
+  assert.ok(walkable(farm.box.maxX - 0.2, z) && portalAt("lobby", farm.box.maxX - 0.2, z)?.to === "fazenda");
 });
