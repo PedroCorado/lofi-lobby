@@ -32,6 +32,8 @@ A word list never catches everything; kick and ban cover the rest.
 
 - **A position in the town's pond** (`inTownPond` in [`worker/index.js`](worker/index.js)): the room knows the pond's shape ([`src/town-pond.js`](src/town-pond.js)); a player who reports a position clearly inside it is put at the spawn by the room (nobody is shown it), and a tab that keeps doing it is told to reload (the answer old builds reload for; no right is given), at most once per IP every 5 minutes. The admin can also send a player to their scene's spawn (`mod` action `spawn`, same password check and lockout as kick and ban).
 
+- **Build and dependencies** ([ADR 037](docs/adr/037-supply-chain-pins-and-dependabot.md)): GitHub Actions are pinned to full commits and check out without keeping the token; Dependabot proposes updates weekly; CI runs `npm audit --omit=dev --audit-level=high`. Known advisories in dev-only tools are triaged in the ADR.
+
 ## Reporting a vulnerability
 
 Please use [GitHub private vulnerability reporting](https://github.com/YudiG12/lofi-lobby/security/advisories/new) instead of a public issue.
