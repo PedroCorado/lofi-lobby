@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Security headers**: the site now tells the browser what it may do with it. A Content-Security-Policy lets the page run only its own code and YouTube's player, and load pictures only from the site, GitHub and YouTube; no other site can show the game inside a frame (clickjacking); and HTTPS only, no MIME sniffing, no referrer to other sites, no camera, microphone or location. Nothing changes for players ([ADR 030](docs/adr/030-security-headers-and-csp.md)).
 - **Admin: send a player to the spawn**: "to spawn" in the admin's menu on a player's name, beside kick and ban, for someone stuck or standing where they shouldn't.
 - **Lighter banners in the paper**: where the site has Cloudflare's image transformations on, a story's banner comes at the size shown, as WebP or AVIF, instead of the pull request's full screenshot.
 - **The Lobby Gazette**: a newsstand by the pond. Press **E** in front of it to read the paper (and **E** again to put it down): every merged pull request, newest first, the latest as the front-page story, each with a link to it, its banner (the first picture of the pull request's description) and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A gold marker turns over the stand when there is something you haven't read ([ADR 022](docs/adr/022-news-board.md)).
