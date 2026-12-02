@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Log out on every device, and logins that end**: a GitHub login now lasts 30 days, then you log in again (before, a session never ended). On your own profile, beside "log out", **log out on every device** ends your account's sessions everywhere at once (a phone, a shared computer), and its other open tabs become guests; `/github logout all` in the chat does the same ([ADR 034](docs/adr/034-session-lifetime.md)).
 - **Admin: send a player to the spawn**: "to spawn" in the admin's menu on a player's name, beside kick and ban, for someone stuck or standing where they shouldn't.
 - **Lighter banners in the paper**: where the site has Cloudflare's image transformations on, a story's banner comes at the size shown, as WebP or AVIF, instead of the pull request's full screenshot.
 - **The Lobby Gazette**: a newsstand by the pond. Press **E** in front of it to read the paper (and **E** again to put it down): every merged pull request, newest first, the latest as the front-page story, each with a link to it, its banner (the first picture of the pull request's description) and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A gold marker turns over the stand when there is something you haven't read ([ADR 022](docs/adr/022-news-board.md)).

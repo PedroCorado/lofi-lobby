@@ -5124,6 +5124,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   // contributors: /github proves your GitHub login, and the room shows your merged pull requests
   if (/^\/github$/i.test(text)) return startGithubLogin();
   if (/^\/github (out|logout)$/i.test(text)) return githubLogout();
+  if (/^\/github (out|logout) (all|everywhere)$/i.test(text)) return githubLogout(true);
   if (/^\/logout$/i.test(text)) {
     try { localStorage.removeItem("admin-password"); } catch {}
     location.reload();
@@ -5184,11 +5185,12 @@ let githubPoll = 0;
 function githubSession() {
   try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
 }
-function githubLogout() {
+// everywhere: every browser logged in to this account is logged out too (a phone, a shared computer)
+function githubLogout(everywhere = false) {
   const session = githubSession();
   try { localStorage.removeItem("github-session"); } catch {}
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session }));
-  addToHistory("system", "github: logged out");
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session, ...(everywhere && { everywhere: true }) }));
+  addToHistory("system", everywhere ? "github: logged out on every device" : "github: logged out");
 }
 function startGithubLogin() {
   if (!MULTIPLAYER || ws?.readyState !== 1) return addToHistory("system", "github login needs the room: you are offline");
@@ -5349,7 +5351,8 @@ const social = setupSocial({
   paintName,
   showPrs,
   login: startGithubLogin,
-  logout: githubLogout,
+  logout: () => githubLogout(),
+  logoutEverywhere: () => githubLogout(true),
   say: (text) => addToHistory("system", text),
   me: () => ({ name: NAME, color: COLOR, gender: GENDER, cap: myCap() }),
   look: trainerLook,

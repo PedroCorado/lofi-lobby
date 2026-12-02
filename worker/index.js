@@ -16,7 +16,7 @@
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
 //                     { t: "github", session }   (on reconnect: the session a login gave this browser)
-//                     { t: "github-out" }   (forget that session)
+//                     { t: "github-out", session, everywhere? }   (forget that session; everywhere: every session of its account)
 //                     accounts, profiles, friends and private chat: see worker/social.js
 //                     { t: "rps", action, ... }   (rock, paper, scissors with someone nearby: see worker/rps.js)
 //                     { t: "radio", idx, password }   (admin)
@@ -691,6 +691,8 @@ export class Room {
     const marks = await this.state.storage.list({ prefix: "note-at:" });
     const stale = [...marks].filter(([, at]) => at < Date.now() - NOTE_EVERY_MS).map(([k]) => k);
     for (let i = 0; i < stale.length; i += 128) await this.state.storage.delete(stale.slice(i, i + 128));
+    // logins past their 30 days (worker/accounts.js, SESSION_MS): nobody can use them, so they go
+    if (this.accounts.on) await this.accounts.pruneSessions().catch(() => {});
     if (!this.env.CF_ACCOUNT_ID || !this.env.CF_API_TOKEN) return;
     // Cloudflare's own count only goes ~31 days back, so it is archived too
     const today = new Date().toISOString().slice(0, 10);
@@ -1076,6 +1078,9 @@ export class Room {
       await this.githubResume(ws, m.session);
     } else if (m.t === "github-out") {
       if (typeof m.session === "string" && GH_SESSION.test(m.session)) {
+        // everywhere: every session of the account this session is (proven by the session, never a number
+        // the client sends), and its other tabs are told
+        if (m.everywhere === true) await this.logoutEverywhere(ws, m.session);
         try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
       }
       await this.setContributor(ws, null);
@@ -1226,6 +1231,24 @@ export class Room {
       // GitHub is slow or down: the player keeps asking until the code expires
     } finally {
       this.ghBusy.delete(first.id);
+    }
+  }
+  // "Log out everywhere": the account whose session this is loses every session it has (a phone left
+  // logged in, a shared computer), and its other open connections become guests at once.
+  async logoutEverywhere(ws, session) {
+    let account;
+    try {
+      account = await this.accounts.session(await sessionKey(session));
+      if (!account) return;
+      await this.accounts.closeSessions(account.n);
+    } catch {
+      return;
+    }
+    for (const other of this.openSockets()) {
+      const q = other.deserializeAttachment();
+      if (other === ws || !q || q.left || q.acct !== account.n) continue;
+      try { other.send(JSON.stringify({ t: "github-out" })); } catch {}
+      await this.setContributor(other, null);
     }
   }
   // A browser that logged in before comes back with its session.

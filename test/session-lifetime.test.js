@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Accounts, SESSION_MS, sessionOver } from "../worker/accounts.js";
+
+// D1's API over Node's own SQLite, so the real SQL of worker/accounts.js runs (skipped without it)
+let DatabaseSync = null;
+try { ({ DatabaseSync } = await import("node:sqlite")); } catch {}
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+  });
+  return { prepare: (sql) => stmt(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) };
+}
+const storage = () => { const m = new Map(); return { get: async (k) => m.get(k), put: async (k, v) => void m.set(k, v), delete: async (k) => void m.delete(k), list: async () => new Map() }; };
+const sqlite = { skip: DatabaseSync ? false : "node:sqlite is not in this Node" };
+
+test("a session lasts 30 days from its login", () => {
+  const at = Date.UTC(2026, 11, 2);
+  assert.equal(SESSION_MS, 30 * 24 * 60 * 60_000);
+  assert.equal(sessionOver(at, at + SESSION_MS - 1), false);
+  assert.equal(sessionOver(at, at + SESSION_MS), true);
+  assert.equal(sessionOver(undefined, at), true); // no date: over
+});
+
+test("past its 30 days a session no longer opens the account, and is deleted", sqlite, async () => {
+  const accounts = new Accounts(d1(), storage(), "owner");
+  const a = await accounts.signIn({ login: "pedro", githubId: 42, email: null });
+  await accounts.openSession("gh:old", a.n);
+  const opened = Date.now();
+  assert.equal((await accounts.session("gh:old", opened + 1000))?.login, "pedro");
+  assert.equal(await accounts.session("gh:old", opened + SESSION_MS + 1000), null);
+  // gone for good, even back in time
+  assert.equal(await accounts.session("gh:old", opened + 1000), null);
+});
+
+test("log out everywhere ends every session of that account, and only of that account", sqlite, async () => {
+  const accounts = new Accounts(d1(), storage(), "owner");
+  const me = await accounts.signIn({ login: "pedro", githubId: 42, email: null });
+  const other = await accounts.signIn({ login: "ana", githubId: 7, email: null });
+  for (const s of ["gh:phone", "gh:laptop", "gh:library"]) await accounts.openSession(s, me.n);
+  await accounts.openSession("gh:ana", other.n);
+  assert.equal(await accounts.closeSessions(me.n), 3);
+  for (const s of ["gh:phone", "gh:laptop", "gh:library"]) assert.equal(await accounts.session(s), null);
+  assert.equal((await accounts.session("gh:ana"))?.login, "ana");
+});
+
+test("the daily archive deletes the sessions past their 30 days, and keeps the others", sqlite, async () => {
+  const accounts = new Accounts(d1(), storage(), "owner");
+  const a = await accounts.signIn({ login: "pedro", githubId: 42, email: null });
+  await accounts.openSession("gh:new", a.n);
+  await accounts.openSession("gh:old", a.n);
+  // the old one was opened 31 days ago
+  await accounts.db.prepare("UPDATE sessions SET created_at = ? WHERE hash = ?").bind(Date.now() - SESSION_MS - 86_400_000, "gh:old").run();
+  assert.equal(await accounts.pruneSessions(), 1);
+  assert.equal((await accounts.session("gh:new"))?.login, "pedro");
+});
