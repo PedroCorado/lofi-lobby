@@ -1,4 +1,4 @@
-# ADR 032: Spam mutes outlive the room's hibernation
+# ADR 046: Spam mutes outlive the room's hibernation
 
 |              |                 |
 | ------------ | --------------- |
@@ -15,7 +15,7 @@ Measured on `wrangler dev`: a spammer muted for 15 s waited 12 s without a word 
 ## Decision
 
 - At each strike the room keeps `mute:<ip>` → `{ strikes, mutedUntil, lastStrike }` in its storage (a strike is rare, so the writes are few; nobody who doesn't spam costs one).
-- The first time an IP sends a chat line (or starts typing, or hits the chat's rate limit) after the room woke, `loadSpam` reads it back into `this.spam`; an IP the room already knows this run is never overwritten from storage.
+- Every place that asks whether an IP is muted loads the mute first: the chat, typing, the chat's rate limit, reactions, private messages and letters. The first time after the room woke, `loadSpam` reads it back into `this.spam`; an IP the room already knows this run is never overwritten from storage. A test fails if a new `spamOf` check comes without `loadSpam` before it.
 - `strike` reads it first too, so the steps go on from where they were.
 - The daily archive deletes the kept mutes that are of no more use (`muteOver`): over, and their strikes forgotten (30 minutes after the last one). Keys are by IP like the room's other per-IP records (`ban:`, `note-at:`), and like them never leave the server.
 

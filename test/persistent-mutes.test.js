@@ -56,3 +56,23 @@ test("the daily archive drops a kept mute only when it is over and its strikes a
   assert.equal(muteOver({ mutedUntil: now - 1000, lastStrike: now - 31 * 60_000 }, now), true);
   assert.equal(muteOver(null, now), true);
 });
+
+// Every place that asks whether an IP is muted (chat, typing, reactions, private messages, letters…) has
+// to load the mute first: after the room hibernated, this.spam is empty and would say "not muted".
+test("every mute check loads the mute first", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = new URL("../worker/", import.meta.url);
+  let checks = 0;
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    const lines = readFileSync(new URL(f, dir), "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (!/this\.spamOf\(/.test(line) || /^\s*(async\s+)?(spamOf|loadSpam|strike)\(/.test(line)) return;
+      if (lines.slice(Math.max(0, i - 6), i).some((l) => /loadSpam\(/.test(l))) { checks++; return; }
+      // inside strike() or loadSpam() themselves, the mute is being loaded or written
+      const fn = lines.slice(0, i).reverse().find((l) => /^\s{2}(async\s+)?\w+\(.*\)\s*\{\s*$/.test(l)) || "";
+      if (/^\s{2}(async\s+)?(strike|loadSpam)\(/.test(fn)) return;
+      assert.fail(`${f}:${i + 1} checks the mute without loadSpam: ${line.trim()}`);
+    });
+  }
+  assert.ok(checks >= 5, "found the mute checks");
+});
