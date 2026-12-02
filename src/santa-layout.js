@@ -16,10 +16,10 @@ export const SANTA_REST_MS = 60_000;
 /** @returns {number} ms left before someone whose turn ended at `off` may sit beside Santa again (0: now) */
 export const santaRestLeft = (off, now) => Math.max(0, (off ?? -Infinity) + SANTA_REST_MS - now);
 
-// At the bottom of the town, left of the fair's sign, on the grass past the sand walk behind the
-// roller coaster, facing the camera (south). The camera looks north from the south: with nothing tall
-// between them (only the town's low south edge), whoever sits beside Santa is never hidden, and the fair
-// is behind them. x, z of each piece's middle (the town's ground is at its height there).
+// At the bottom of the town, on the grass past the sand walk behind the roller coaster, facing the
+// camera (south), with the fair behind. The camera looks north from the south, over the row of pines
+// that closes the town's bottom: the pines of that row in front of the corner step aside while it is
+// out (pineHidesSanta), so whoever sits beside Santa is never hidden. x, z of each piece's middle (the town's ground is at its height there).
 export const SANTA = {
   chair: { x: -16.5, z: 93.1 }, // the armchair, Santa in it
   seat: { x: -13.9, z: 93.4 }, // the present beside it, where you sit
@@ -32,6 +32,12 @@ export const SANTA = {
   ],
   canes: [[-25.3, 93.1], [-7.6, 92.6]],
 };
+
+// from the corner's westmost piece to its eastmost, and how far past them a pine still covers it
+const SPAN = [SANTA.canes[0][0], SANTA.canes[1][0]];
+const PINE_REACH = 3;
+/** @returns {boolean} a pine of the town's bottom row at this x stands in front of Santa's corner */
+export const pineHidesSanta = (x) => x > SPAN[0] - PINE_REACH && x < SPAN[1] + PINE_REACH;
 
 /** @returns {boolean} that sit is over: whoever sat at `since` must stand up by `now` (grace: the room's slack) */
 export const santaTimeUp = (since, now, grace = 0) => !(now - since < SANTA_MS + grace);

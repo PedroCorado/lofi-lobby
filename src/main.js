@@ -53,7 +53,7 @@ import { TOWN } from "./town-assets.js";
 import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
-import { SANTA, SANTA_SEAT, santaTimeUp } from "./santa-layout.js";
+import { SANTA, SANTA_SEAT, pineHidesSanta, santaTimeUp } from "./santa-layout.js";
 import { createSantaCorner } from "./santa.js";
 import { createSantaPhoto } from "./santa-photo.js";
 
@@ -721,13 +721,21 @@ function reshapeTown(root) {
   const pine = pines.find((p) => p.o.parent) || pines[0];
   const step = 5.13;
   for (let z = 51.3; z < SOUTH.z1 - 2; z += step) for (const x of [-32.1, 32.1]) copyOf(pine, x, z, 0, 1);
-  for (let x = -26.9; x <= 26.95; x += step) copyOf(pine, x, SOUTH.z1 + 1.5, 0, 1);
+  pinesBeforeSanta.length = 0;
+  for (let x = -26.9; x <= 26.95; x += step) {
+    const c = copyOf(pine, x, SOUTH.z1 + 1.5, 0, 1);
+    if (!pineHidesSanta(x)) continue;
+    // they step aside while Santa's corner is out (showSanta), so each is drawn on its own, not merged
+    c.traverse((o) => (o.userData.ownDraw = true));
+    pinesBeforeSanta.push(c);
+  }
   for (const [x, z, s, turn] of POND_GROVE) copyOf(pine, x, z, turn, s);
   islandPine = copyOf(pine, POND.island.x, POND.island.z, 0.6, 0.7);
   if (flowers.length) POND_FLOWERS.forEach(([x, z], n) => copyOf(flowers[n % flowers.length], x, z, n * 1.7, 1));
   root.updateMatrixWorld(true);
 }
 let islandPine = null; // the Christmas tree, in December
+const pinesBeforeSanta = []; // the bottom row's pines in front of Santa's corner (src/santa-layout.js)
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
 // ---- Beyond the town ----
 // The town model ends a few steps past its last pines, and past that was only the night sky's colour:
@@ -847,7 +855,7 @@ function mergeTown(root) {
   root.traverse((o) => {
     if (!o.isMesh || !o.visible) return;
     const g = o.geometry;
-    if (Array.isArray(o.material) || !g.attributes.position || Object.keys(g.morphAttributes).length) {
+    if (o.userData.ownDraw || Array.isArray(o.material) || !g.attributes.position || Object.keys(g.morphAttributes).length) {
       townDrawn.push(o);
       return;
     }
@@ -4462,6 +4470,7 @@ function placeSanta() {
 }
 function showSanta(on) {
   santaCorner.setOn(on);
+  for (const p of pinesBeforeSanta) p.visible = !on; // or they would hide him from the camera
   for (const b of santaSolids) {
     const at = solidBoxes.indexOf(b);
     if (on && at < 0) solidBoxes.push(b);
