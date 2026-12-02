@@ -1,4 +1,4 @@
-# ADR 035: Delete your account
+# ADR 049: Delete your account
 
 |              |                 |
 | ------------ | --------------- |
@@ -17,6 +17,7 @@ Account numbers are given in order: a new account gets `MAX(n) + 1`. Removing th
 - **On your own profile**, beside "log out": **delete my account**, with a confirmation. The request carries the account's session; the room looks it up again and checks it is the account of this connection (never a number the client sends). The repository owner's account (0) can't be deleted from the game.
 - **In D1** (`worker/accounts.js`, `erase`), in one batch: the row keeps only its number and its creation time, as a tombstone (`login = "-deleted-<n>"`, every other field emptied, `deleted_at` set), so the number is never given again; its sessions and the profile likes it gave and got are deleted. Lookups (`get`, `many`) never return a tombstone; the GitHub user logging in again gets a new, empty account.
 - **In the room's storage** (`worker/social.js`, `forgetAccount`): its friends list goes, and it is taken out of everyone else's (friends, requests both ways, private chats, invitations, unread counts); every private chat it was in is deleted, including one no longer on the lists; its notes and replies stay on the wall by name and text, without the account number (as a guest's). The storage is read a page at a time (the wall has no size limit).
+- **Its mail** (`worker/mail.js`, `forget`): every letter it sent or got, and every mail block by it or of it, go from D1. A letter it sent leaves the other person's box too, as its private chats do.
 - Its open connections become guests at once, and the player is told what went.
 
 ## Alternatives considered
@@ -32,4 +33,5 @@ Account numbers are given in order: a new account gets `MAX(n) + 1`. Removing th
 
 - Deleting is final: friends, private chats, profile and likes don't come back.
 - Analytics and security events never held account numbers or IPs, so there is nothing there to delete.
-- A new place that keeps something about an account must be cleaned in `forgetAccount` (or `erase`), and a test checks the room's part.
+- A chat reaction keeps who gave it (`a:<n>`) inside the chat history, which the room keeps for 2 hours only: it goes by itself.
+- A new place that keeps something about an account must be cleaned in `forgetAccount`, `forgetMail` (or `erase`), and a test checks each part.

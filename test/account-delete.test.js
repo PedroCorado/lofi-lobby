@@ -108,3 +108,21 @@ test("deleting needs the account's own session, checked again by the room", asyn
   await room.deleteAccount(ws, "not a session");
   assert.deepEqual(sent.map((m) => m.t), ["error", "error"]);
 });
+
+test("a deleted account's letters, sent and received, and its mail blocks go with it", sqlite, async () => {
+  const { MailStore } = await import("../worker/mail.js");
+  const db = d1();
+  const mail = new MailStore(db);
+  const at = Date.now();
+  await mail.add({ from: 5, to: 6, paper: "lined", text: "from the one who leaves", replyTo: null, at });
+  await mail.add({ from: 6, to: 5, paper: "lined", text: "to the one who leaves", replyTo: null, at });
+  await mail.add({ from: 6, to: 7, paper: "lined", text: "between two others", replyTo: null, at });
+  await mail.block(5, 9, true);
+  await mail.block(8, 5, true);
+  await mail.block(8, 9, true);
+  await mail.forget(5);
+  const letters = db.raw.prepare("SELECT from_n, to_n FROM letters").all().map((r) => [r.from_n, r.to_n]);
+  assert.deepEqual(letters, [[6, 7]]);
+  const blocks = db.raw.prepare("SELECT n, blocked_n FROM mail_blocks").all().map((r) => [r.n, r.blocked_n]);
+  assert.deepEqual(blocks, [[8, 9]]);
+});
