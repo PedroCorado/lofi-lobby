@@ -32,6 +32,8 @@ A word list never catches everything; kick and ban cover the rest.
 
 - **A position in the town's pond** (`inTownPond` in [`worker/index.js`](worker/index.js)): the room knows the pond's shape ([`src/town-pond.js`](src/town-pond.js)); a player who reports a position clearly inside it is put at the spawn by the room (nobody is shown it), and a tab that keeps doing it is told to reload (the answer old builds reload for; no right is given), at most once per IP every 5 minutes. The admin can also send a player to their scene's spawn (`mod` action `spawn`, same password check and lockout as kick and ban).
 
+- **Threat model and runbook:** [docs/threat-model.md](docs/threat-model.md) maps each threat (STRIDE) to the control that answers it and the risk left; [docs/security-runbook.md](docs/security-runbook.md) says what to do when one happens.
+
 ## Reporting a vulnerability
 
 Please use [GitHub private vulnerability reporting](https://github.com/YudiG12/lofi-lobby/security/advisories/new) instead of a public issue.
