@@ -1,6 +1,6 @@
 # Security detections
 
-The room writes a **security event** for each thing an attacker does or tries ([`worker/security-log.js`](../worker/security-log.js), [ADR 033](adr/033-security-event-logging.md)), beside the game's stats in Workers Analytics Engine (dataset `lofi_lobby`). No IP, name, password or message is in them: `blob2` is a short HMAC tag of the IP (the one the admin sees in the kick/ban menu) or, for a refusal before the room, the network's number (`as<n>`).
+The room writes a **security event** for each thing an attacker does or tries ([`worker/security-log.js`](../worker/security-log.js), [ADR 047](adr/047-security-event-logging.md)), beside the game's stats in Workers Analytics Engine (dataset `lofi_lobby`). No IP, name, password or message is in them: `blob2` is a short HMAC tag of the IP (the one the admin sees in the kick/ban menu) or, for a refusal before the room, the network's number (`as<n>`).
 
 | Column | Meaning |
 |---|---|
@@ -24,7 +24,7 @@ curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/analytics_
 
 ## 1. Admin password: brute force
 
-**What it looks like:** many `admin_fail` from one tag; then `admin_lock`.
+**What it looks like:** many `admin_fail` from one tag; then `admin_lock`. Faster than about one try a second, the login answers `429` before checking the password: that shows as `rate_limited` with `blob4 = 'admin_login'`, and counts as tries too.
 
 ```sql
 SELECT blob2 AS who, blob3 AS country, SUM(_sample_interval) AS fails

@@ -1,4 +1,4 @@
-# ADR 033: Security events, and the queries that find attacks
+# ADR 047: Security events, and the queries that find attacks
 
 |              |                 |
 | ------------ | --------------- |
