@@ -11,6 +11,7 @@
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
+- **IPs can't be recovered from the stats or the admin's tag**: the daily visitor in the stats was a plain hash of the IP and the day, which trying every IP turns back into the IP in hours; it is now signed with the room's secret key. The admin's "same network" tag is longer, so two players no longer share one by chance and mix their names ([ADR 036](docs/adr/036-keyed-visitor-hash-and-wider-ip-tags.md)).
 - **Players standing in the pond after a deploy**: a spot saved before the town changed could be sent by a tab in the background (which had not checked it yet) or by a tab that loaded the old game again. The room now puts anyone who reports themselves inside the pond at the spawn, before the others see them, and a tab that keeps walking in the water is sent through a reload (at most once per IP every 5 minutes). Every tab also checks, on each connection and every 5 minutes, that it runs the build the site serves.
 
 ### Changed
