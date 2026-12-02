@@ -1,4 +1,4 @@
-# ADR 031: Request bodies are read within a limit
+# ADR 045: Request bodies are read within a limit
 
 |              |                 |
 | ------------ | --------------- |
@@ -19,7 +19,7 @@ The room is one Durable Object: a few large bodies at once are all in its memory
 ## Decision
 
 - `worker/body.js`: **`readBodyLimited(req, max)`** reads the stream itself, counting bytes (UTF-8, not characters), and **stops and cancels as soon as it is past `max`**; a declared `Content-Length` past `max` is refused before the stream is opened. `readJsonLimited` answers `{ value }`, or `{ status: 413 }` / `{ status: 400 }`.
-- Every body the Worker reads goes through it, with its own limit: a like 200 bytes, a name change 1 KB, a reply 4 KB, a note and its edit 12 KB, the beacon 256 bytes, the webhook 2 MB (read within the limit before the signature is checked). No `req.text()` or `req.json()` is left in `worker/`.
+- Every body the Worker reads goes through it, with its own limit: a like 200 bytes, a name change 1 KB, a reply 4 KB, a note and its edit 12 KB, the beacon 256 bytes, the admin's login `LOGIN_BYTES` (it also keeps asking for a `Content-Length`, as [ADR 026](026-admin-session-cookie.md) decided), the webhook 2 MB (read within the limit before the signature is checked). No `req.text()` or `req.json()` is left in `worker/`.
 - The header is no longer required: what counts is what arrives.
 - The beacon still asks for no `Content-Type` (`sendBeacon` sends `text/plain`).
 
