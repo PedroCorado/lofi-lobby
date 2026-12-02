@@ -12,10 +12,10 @@ What to do when something goes wrong. Each play says how you notice it, what to 
 
 **You notice:** `admin_ok` from a tag or country you don't recognize; many `admin_fail` from many tags (detection 1); the password was pasted somewhere; a moderation you didn't do (detection 2).
 
-1. **Contain.** Change it now: `npx wrangler secret put ADMIN_PASSWORD`. The new value is live in seconds, and every request with the old one fails. In your browser, log in to the admin box again.
+1. **Contain.** Change it now: `npx wrangler secret put ADMIN_PASSWORD`. The new value is live in seconds: every admin session made with the old one ends, also on connections already open ([ADR 026](adr/026-admin-session-cookie.md)). In your browser, log in to the admin box again.
 2. Check what was done with it: detection 2 (`sec:moderation`) for kicks, bans and deleted notes since the first unknown `admin_ok`.
 3. Undo it: `/unban` in the chat clears every ban; a deleted note can't be brought back.
-4. **Close.** How did it leak? If it was in the browser's `localStorage` on a shared computer, clear it there.
+4. **Close.** How did it leak? The browser never keeps it ([ADR 026](adr/026-admin-session-cookie.md)): look for where it was typed or pasted (a shared computer, a chat, a file).
 
 ## 2. A bot flood, or the room is full
 
@@ -51,7 +51,7 @@ What to do when something goes wrong. Each play says how you notice it, what to 
 
 **You notice:** a player says their account did something they didn't.
 
-1. **Contain.** They press **log out on every device** on their profile ([ADR 034](adr/034-session-lifetime.md)), or the owner ends every session of that account:
+1. **Contain.** They press **log out on every device** on their profile ([ADR 048](adr/048-session-lifetime.md)), or the owner ends every session of that account:
    ```sh
    npx wrangler d1 execute lofi-lobby --remote --command "DELETE FROM sessions WHERE n = <account number>"
    ```
@@ -69,7 +69,7 @@ What to do when something goes wrong. Each play says how you notice it, what to 
 
 LGPD art. 18, GDPR art. 17.
 
-1. With an account: **delete my account** on their profile erases it ([ADR 035](adr/035-delete-your-account.md)). Logging in with GitHub is what proves it is theirs, so point them there rather than deleting on request.
+1. With an account: **delete my account** on their profile erases it ([ADR 049](adr/049-delete-your-account.md)). Logging in with GitHub is what proves it is theirs, so point them there rather than deleting on request.
 2. Notes without an account carry only the name they typed: the admin deletes them.
 3. Answer them when it is done. The law gives 15 days in Brazil.
 
