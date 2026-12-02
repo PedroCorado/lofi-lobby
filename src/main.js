@@ -5000,7 +5000,7 @@ function connect() {
       // the server no longer knows this session: this browser has to log in again
       try { localStorage.removeItem("github-session"); } catch {}
       social.sessionEnded();
-      if (m.deleted) addToHistory("system", "your account was deleted: profile, friends, private chats and logins are gone");
+      if (m.deleted) addToHistory("system", "your account was deleted: profile, friends, private chats, letters and logins are gone");
     }
     else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {

@@ -223,7 +223,7 @@ export function setupSocial(game) {
     const again = () => game.send({ t: "profile", n: m.n });
     const acts = [];
     if (self) acts.push(icon("link", "edit your links", () => swapLinks(linksForm(m, () => swapLinks(linksRow(m.links || {}))))), confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())),
-      confirmIcon("erase", "delete my account (profile, friends, private chats: for good)", "delete for good?", () => (closeAll(), game.deleteAccount())));
+      confirmIcon("erase", "delete my account (profile, friends, private chats, letters: for good)", "delete for good?", () => (closeAll(), game.deleteAccount())));
     else if (m.relation === "guest") acts.push(icon("github", "log in", () => (closeAll(), game.login()), "github"));
     else {
       acts.push(m.chat ? icon("chat", "message", () => (closeAll(), openChat(m.n, m)), "main")
