@@ -1,6 +1,6 @@
 # Security headers for the static site (Cloudflare Workers static assets read this file).
 # The Worker's own answers (/api/*) get theirs in worker/headers.js (secureHeaders). See SECURITY.md and
-# docs/adr/030-security-headers-and-csp.md for why each one is here and what the CSP lets in.
+# docs/adr/044-security-headers-and-csp.md for why each one is here and what the CSP lets in.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://www.youtube.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://github.com https://*.githubusercontent.com https://github-production-user-asset-6210df.s3.amazonaws.com https://i.ytimg.com; connect-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   X-Frame-Options: DENY

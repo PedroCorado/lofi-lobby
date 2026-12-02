@@ -1,4 +1,4 @@
-# ADR 030: Security headers and a Content-Security-Policy
+# ADR 044: Security headers and a Content-Security-Policy
 
 |              |                 |
 | ------------ | --------------- |
