@@ -90,7 +90,7 @@ test("the forest is the same for every player", () => {
 });
 
 test("the road to the farm goes on west into the land: level, and no pine on it", () => {
-  const w = { ...g, ways: [{ x1: g.x0, z0: 14, z1: 22 }] };
+  const w = { ...g, ways: [{ side: "west", at: g.x0, z0: 14, z1: 22 }] };
   for (const d of [6, 15, 30, 60]) {
     assert.equal(heightAt(g.x0 - d, 18, w), g.y, `${d} out on the road`);
     assert.ok(heightAt(g.x0 - d, 18, w) <= heightAt(g.x0 - d, 18 + 20, w) + 1e-9);
@@ -99,4 +99,10 @@ test("the road to the farm goes on west into the land: level, and no pine on it"
   for (const p of forestSpots(w, wland)) assert.ok(!(p.x < g.x0 && p.z > 14 - 1 && p.z < 22 + 1), `a pine on the road at ${p.x}, ${p.z}`);
   // elsewhere the forest is as it was
   assert.ok(forestSpots(w, wland).length > spots.length * 0.9);
+});
+
+test("the path up to the Lago goes on north into the land: level, and no pine on it", () => {
+  const w = { ...g, ways: [{ side: "north", at: g.z0, x0: -4, x1: 4 }] };
+  for (const d of [6, 15, 30]) assert.equal(heightAt(0, g.z0 - d, w), g.y, `${d} out on the path`);
+  for (const p of forestSpots(w, landGrid(w))) assert.ok(!(p.z < g.z0 && Math.abs(p.x) < 4 + 1), `a pine on the path at ${p.x}, ${p.z}`);
 });

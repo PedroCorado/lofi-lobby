@@ -45,15 +45,17 @@ export function noise(x, z) {
 const hills = (x, z) => noise(x, z) * 0.62 + noise(x * 2.1 + 17.3, z * 2.1 - 9.1) * 0.26 + noise(x * 4.3 - 31.7, z * 4.3 + 5.9) * 0.12;
 
 // how far a point is outside the town's ground (0 on it)
-// A way out of the town across the land (g.ways: { x1, z0, z1 }, west of x1 between z0 and z1; the road to
-// the farm): level and without pines, so the road seems to go on into the forest; the hills come back
-// over WAY_FADE on each side.
+// The ways out of the town across the land (g.ways): { side: "west", at, z0, z1 } goes west of x = at between
+// z0 and z1 (the road to the farm), { side: "north", at, x0, x1 } north of z = at between x0 and x1 (the path
+// up to the Lago). Level and without pines, so the way seems to go on into the forest; the hills come
+// back over WAY_FADE on each side.
 export const WAY_FADE = 8;
 export function wayOpen(x, z, g) {
   let open = 0;
   for (const w of g.ways || []) {
-    if (x > w.x1) continue;
-    const off = Math.max(w.z0 - z, 0, z - w.z1);
+    const north = w.side === "north";
+    if (north ? z > w.at : x > w.at) continue;
+    const off = north ? Math.max(w.x0 - x, 0, x - w.x1) : Math.max(w.z0 - z, 0, z - w.z1);
     open = Math.max(open, 1 - smoothstep(off / WAY_FADE));
   }
   return open;

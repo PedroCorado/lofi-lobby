@@ -745,8 +745,12 @@ function surroundTown(root) {
   surroundings = createSurroundings({
     ground: {
       x0: ground.min.x, x1: ground.max.x, z0: ground.min.z, z1: ground.max.z, y: ground.max.y, tile: TILE,
-      // the road to the farm leaves the town west (reshapeTown): the land keeps it level and clear of pines
-      ways: [{ x1: ground.min.x, z0: FARM_ROAD_ROWS[0] - TILE / 2, z1: FARM_ROAD_ROWS[2] + TILE / 2 }],
+      // the road to the farm leaves the town west (reshapeTown): the land keeps it level and clear of pines,
+      // and the dirt path up to the Lago leaves it north (its portal and lanterns, src/scenes.js)
+      ways: [
+        { side: "west", at: ground.min.x, z0: FARM_ROAD_ROWS[0] - TILE / 2, z1: FARM_ROAD_ROWS[2] + TILE / 2 },
+        { side: "north", at: ground.min.z, x0: -4, x1: 4 },
+      ],
     },
     atlas,
     grassUV: { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) },
