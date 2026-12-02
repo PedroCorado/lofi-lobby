@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Accounts } from "../worker/accounts.js";
+import { Room } from "../worker/index.js";
+
+// D1's API over Node's own SQLite, so the real SQL of worker/accounts.js runs (skipped without it)
+let DatabaseSync = null;
+try { ({ DatabaseSync } = await import("node:sqlite")); } catch {}
+const sqlite = { skip: DatabaseSync ? false : "node:sqlite is not in this Node" };
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+  });
+  return { prepare: (sql) => stmt(sql), batch: async (list) => { const out = []; for (const s of list) out.push(await s.run()); return out; }, raw: db };
+}
+// the room's storage (get, put, delete, list with prefix / limit / startAfter), in memory
+function storage(seed = {}) {
+  const m = new Map(Object.entries(seed));
+  const keys = (prefix) => [...m.keys()].filter((k) => k.startsWith(prefix)).sort();
+  return {
+    map: m,
+    get: async (k) => m.get(k),
+    put: async (k, v) => (typeof k === "object" ? Object.entries(k).forEach(([a, b]) => m.set(a, b)) : m.set(k, v)),
+    delete: async (k) => (Array.isArray(k) ? k.forEach((x) => m.delete(x)) : m.delete(k)),
+    list: async ({ prefix = "", limit = Infinity, startAfter } = {}) => {
+      const ks = keys(prefix).filter((k) => startAfter === undefined || k > startAfter).slice(0, limit);
+      return new Map(ks.map((k) => [k, m.get(k)]));
+    },
+  };
+}
+
+test("an account deleted is a tombstone: nothing about the person, its number never given again", sqlite, async () => {
+  const db = d1();
+  const accounts = new Accounts(db, storage(), "owner");
+  await accounts.signIn({ login: "owner", githubId: 1, email: null });
+  const me = await accounts.signIn({ login: "pedro", githubId: 42, email: "p@example.com" });
+  const ana = await accounts.signIn({ login: "ana", githubId: 7, email: null });
+  await accounts.saveBio(me.n, "blue team");
+  await accounts.openSession("gh:mine", me.n);
+  await accounts.like(me.n, ana.n, true);
+  await accounts.like(ana.n, me.n, true);
+  assert.equal(await accounts.erase(me.n), true);
+  assert.equal(await accounts.get(me.n), null);
+  assert.equal(await accounts.session("gh:mine"), null);
+  const row = db.raw.prepare("SELECT * FROM accounts WHERE n = ?").get(me.n);
+  assert.equal(row.login, `-deleted-${me.n}`);
+  for (const k of ["github_id", "email", "name", "color", "gender", "cap", "bio", "links"]) assert.equal(row[k], null, k);
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS c FROM profile_likes WHERE from_n = ? OR to_n = ?").get(me.n, me.n).c, 0);
+  // the newest account was deleted, and the next one still gets a new number
+  const next = await accounts.signIn({ login: "joao", githubId: 99, email: null });
+  assert.ok(next.n > ana.n && next.n !== me.n);
+  // the same person logging in again gets a new, empty account
+  assert.notEqual((await accounts.signIn({ login: "pedro", githubId: 42, email: null })).n, me.n);
+});
+
+test("the repository owner's account can't be deleted from the game", sqlite, async () => {
+  const accounts = new Accounts(d1(), storage(), "owner");
+  const owner = await accounts.signIn({ login: "owner", githubId: 1, email: null });
+  assert.equal(owner.n, 0);
+  assert.equal(await accounts.erase(0), false);
+  assert.equal((await accounts.get(0))?.login, "owner");
+});
+
+test("the room forgets the account: off everyone's lists, its private chats gone, its notes unsigned", async () => {
+  const me = 5, ana = 3, joao = 8;
+  const notes = {};
+  for (let i = 0; i < 1200; i++) notes[`note:${String(i).padStart(15, "0")}-aaaaaa`] = { name: "pedro", text: "oi " + i, ...(i % 2 ? { n: me } : { n: joao }) };
+  const kept = storage({
+    ["friends:" + me]: { f: [ana], in: [joao], out: [], c: [], ci: {}, unread: { [ana]: 2 } },
+    ["friends:" + ana]: { f: [me], in: [], out: [], c: [], ci: {}, unread: { [me]: 1 } },
+    ["friends:" + joao]: { f: [], in: [], out: [me], c: [], ci: { [me]: 1 }, unread: {} },
+    [`dm:${ana}-${me}`]: [{ f: me, t: "hey", at: 1 }],
+    [`dm:${me}-${joao}`]: [{ f: joao, t: "an old chat, no longer on the lists", at: 1 }],
+    [`dm:${ana}-${joao}`]: [{ f: ana, t: "not theirs", at: 1 }],
+    "reply:note:1:r1": { name: "pedro", text: "a reply", n: me },
+    ...notes,
+  });
+  const room = Object.create(Room.prototype);
+  room.state = { storage: kept };
+  room.sendFriends = async () => {};
+  await room.forgetAccount(me);
+  const m = kept.map;
+  assert.equal(m.has("friends:" + me), false);
+  assert.deepEqual(m.get("friends:" + ana), { f: [], in: [], out: [], c: [], ci: {}, unread: {} });
+  assert.deepEqual(m.get("friends:" + joao), { f: [], in: [], out: [], c: [], ci: {}, unread: {} });
+  assert.equal(m.has(`dm:${ana}-${me}`), false);
+  assert.equal(m.has(`dm:${me}-${joao}`), false);
+  assert.ok(m.has(`dm:${ana}-${joao}`)); // someone else's chat stays
+  // every note: still there, with its text; none names the account any more (past the 500 a page too)
+  const all = [...m].filter(([k]) => k.startsWith("note:"));
+  assert.equal(all.length, 1200);
+  assert.ok(all.every(([, v]) => v.n !== me && v.text.startsWith("oi")));
+  assert.ok(all.some(([, v]) => v.n === joao)); // others' notes keep their account
+  assert.equal(m.get("reply:note:1:r1").n, undefined);
+});
+
+test("deleting needs the account's own session, checked again by the room", async () => {
+  const sent = [];
+  const room = Object.create(Room.prototype);
+  room.accounts = { on: true, session: async () => ({ n: 9 }) };
+  const ws = { deserializeAttachment: () => ({ acct: 4 }), send: (s) => sent.push(JSON.parse(s)) };
+  room.forgetAccount = async () => assert.fail("must not delete");
+  await room.deleteAccount(ws, "a".repeat(48)); // a session of another account (9), on connection of account 4
+  await room.deleteAccount(ws, "not a session");
+  assert.deepEqual(sent.map((m) => m.t), ["error", "error"]);
+});

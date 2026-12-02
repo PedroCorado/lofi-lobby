@@ -4479,6 +4479,7 @@ function connect() {
       // the server no longer knows this session: this browser has to log in again
       try { localStorage.removeItem("github-session"); } catch {}
       social.sessionEnded();
+      if (m.deleted) addToHistory("system", "your account was deleted: profile, friends, private chats and logins are gone");
     }
     else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {
@@ -5350,6 +5351,8 @@ const social = setupSocial({
   showPrs,
   login: startGithubLogin,
   logout: githubLogout,
+  // the account and everything about it, for good (the server checks the session: worker/index.js)
+  deleteAccount: () => MULTIPLAYER && ws?.readyState === 1 && ws.send(JSON.stringify({ t: "account-delete", session: githubSession() })),
   say: (text) => addToHistory("system", text),
   me: () => ({ name: NAME, color: COLOR, gender: GENDER, cap: myCap() }),
   look: trainerLook,

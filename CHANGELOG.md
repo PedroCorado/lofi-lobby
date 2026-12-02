@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Delete your account**: on your own profile, beside "log out", a bin deletes your account for good (after a confirmation): your profile, links, friends, private chats, likes and logins. Your notes stay on the wall under your name, no longer tied to the account. It's your right under the LGPD and the GDPR ([ADR 035](docs/adr/035-delete-your-account.md)).
 - **Admin: send a player to the spawn**: "to spawn" in the admin's menu on a player's name, beside kick and ban, for someone stuck or standing where they shouldn't.
 - **Lighter banners in the paper**: where the site has Cloudflare's image transformations on, a story's banner comes at the size shown, as WebP or AVIF, instead of the pull request's full screenshot.
 - **The Lobby Gazette**: a newsstand by the pond. Press **E** in front of it to read the paper (and **E** again to put it down): every merged pull request, newest first, the latest as the front-page story, each with a link to it, its banner (the first picture of the pull request's description) and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A gold marker turns over the stand when there is something you haven't read ([ADR 022](docs/adr/022-news-board.md)).
