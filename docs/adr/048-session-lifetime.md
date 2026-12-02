@@ -1,4 +1,4 @@
-# ADR 034: A login lasts 30 days, and can be ended everywhere
+# ADR 048: A login lasts 30 days, and can be ended everywhere
 
 |              |                 |
 | ------------ | --------------- |
