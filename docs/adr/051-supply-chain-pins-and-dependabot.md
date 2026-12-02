@@ -1,4 +1,4 @@
-# ADR 037: Pinned actions, Dependabot, and an audit of what ships
+# ADR 051: Pinned actions, Dependabot, and an audit of what ships
 
 |              |                 |
 | ------------ | --------------- |

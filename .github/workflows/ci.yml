@@ -25,6 +25,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm audit --omit=dev --audit-level=high # what ships to players; dev tools: docs/adr/037
+      - run: npm audit --omit=dev --audit-level=high # what ships to players; dev tools: docs/adr/051
       - run: npm test
       - run: npm run build

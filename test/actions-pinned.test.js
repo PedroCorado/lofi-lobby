@@ -1,4 +1,4 @@
-// Every GitHub Action the workflows use is pinned to a full commit (ADR 037): a tag such as @v7 can be
+// Every GitHub Action the workflows use is pinned to a full commit (ADR 051): a tag such as @v7 can be
 // moved to other code by whoever controls the action's repository, a commit can't.
 import { test } from "node:test";
 import assert from "node:assert/strict";

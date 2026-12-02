@@ -1,5 +1,5 @@
 # Dependabot opens a pull request when a dependency or a GitHub Action has a new version or a
-# security fix (ADR 037). Weekly, grouped, so a week of updates is one pull request per ecosystem.
+# security fix (ADR 051). Weekly, grouped, so a week of updates is one pull request per ecosystem.
 version: 2
 updates:
   - package-ecosystem: npm
