@@ -718,6 +718,7 @@ function reshapeTown(root) {
   // trees: the groves and the island's pine. The model's own pines, a square of rows two deep around
   // the town, come out: the town's edge is now fences, rocks and trees (src/town-edge-layout.js)
   const pine = pines[0];
+  pineTemplate = pieceOf(root, /TreePine/); // full size: only the model's own pines stand yet
   for (const [x, z, s, turn] of POND_GROVE) copyOf(pine, x, z, turn, s);
   islandPine = copyOf(pine, POND.island.x, POND.island.z, 0.6, 0.7);
   for (const p of pines) p.o.removeFromParent();
@@ -725,6 +726,10 @@ function reshapeTown(root) {
   root.updateMatrixWorld(true);
 }
 let islandPine = null; // the Christmas tree, in December
+// the model's pine at full size, kept before its pines come out (only smaller copies stay in the town);
+// townPine() gives each user its own geometry, since they free it
+let pineTemplate = null;
+const townPine = () => pineTemplate && { geometry: pineTemplate.geometry.clone(), material: pineTemplate.material };
 let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
 let grassTile = null; // the plainest grass tile of the model: the land around the town is made of it
 
@@ -755,7 +760,7 @@ function surroundTown(root) {
     },
     atlas,
     grassUV: { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) },
-    pine: pieceOf(root, /TreePine/),
+    pine: townPine(),
     renderer,
     coverSnow: (material, up) => snow.coverMaterial(material, up),
   });
@@ -769,7 +774,7 @@ function edgeTown(root) {
   townEdge?.dispose();
   root.updateMatrixWorld(true);
   const y = new THREE.Box3().setFromObject(grassTile).max.y; // the grass's height
-  townEdge = createTownEdge({ layout: edgeLayout(), y, atlas, pine: pieceOf(root, /TreePine/) });
+  townEdge = createTownEdge({ layout: edgeLayout(), y, atlas, pine: townPine() });
   lobbyRoot.add(townEdge.group);
 }
 
@@ -6603,7 +6608,7 @@ let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
 function lobbyReady(town) {
-  townKit = { pine: pieceOf(town, /TreePine/), rim: oldPondRim || pieceOf(town, /pCube/) };
+  townKit = { pine: townPine(), rim: oldPondRim || pieceOf(town, /pCube/) };
   lobbyWorld = {
     meshes: townMeshes,
     box: townBox,
