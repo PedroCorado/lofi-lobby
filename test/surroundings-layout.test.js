@@ -45,10 +45,13 @@ test("the grid has lines on the town's edges and leaves exactly the town's groun
   assert.ok(land.xs[0] <= g.x0 - REACH + 1e-6 && land.zs.at(-1) >= g.z1 + REACH - 1e-6);
 });
 
-test("the land is light: a few thousand triangles for all of it", () => {
-  let squares = 0;
-  for (let j = 0; j < land.zs.length - 1; j++) for (let i = 0; i < land.xs.length - 1; i++) if (!land.inTown(i, j)) squares++;
-  assert.ok(squares * 2 < 4000, `${squares * 2} triangles`);
+test("the land is light: a few thousand triangles for all of it, with the ways' edges too", () => {
+  const ways = [{ side: "west", at: g.x0, z0: 14, z1: 22 }, { side: "north", at: g.z0, x0: -4, x1: 4 }];
+  for (const l of [land, landGrid({ ...g, ways })]) {
+    let squares = 0;
+    for (let j = 0; j < l.zs.length - 1; j++) for (let i = 0; i < l.xs.length - 1; i++) if (!l.inTown(i, j)) squares++;
+    assert.ok(squares * 2 < 4000, `${squares * 2} triangles`);
+  }
 });
 
 test("farther out the land rises into hills, never dips under the town's grass", () => {
@@ -96,6 +99,8 @@ test("the road to the farm goes on west into the land: level, and no pine on it"
     assert.ok(heightAt(g.x0 - d, 18, w) <= heightAt(g.x0 - d, 18 + 20, w) + 1e-9);
   }
   const wland = landGrid(w);
+  // level as drawn too, right out to its edges
+  for (const d of [6, 15, 30, 60]) for (const z of [14, 18, 22]) assert.ok(near(wland.surfaceAt(g.x0 - d, z), g.y), `drawn road not level ${d} out at z ${z}`);
   for (const p of forestSpots(w, wland)) assert.ok(!(p.x < g.x0 && p.z > 14 - 1 && p.z < 22 + 1), `a pine on the road at ${p.x}, ${p.z}`);
   // elsewhere the forest is as it was
   assert.ok(forestSpots(w, wland).length > spots.length * 0.9);
@@ -104,5 +109,7 @@ test("the road to the farm goes on west into the land: level, and no pine on it"
 test("the path up to the Lago goes on north into the land: level, and no pine on it", () => {
   const w = { ...g, ways: [{ side: "north", at: g.z0, x0: -4, x1: 4 }] };
   for (const d of [6, 15, 30]) assert.equal(heightAt(0, g.z0 - d, w), g.y, `${d} out on the path`);
-  for (const p of forestSpots(w, landGrid(w))) assert.ok(!(p.z < g.z0 && Math.abs(p.x) < 4 + 1), `a pine on the path at ${p.x}, ${p.z}`);
+  const wland = landGrid(w);
+  for (const d of [6, 15, 30, 60]) for (const x of [-4, 0, 4]) assert.ok(near(wland.surfaceAt(x, g.z0 - d), g.y), `drawn path not level ${d} out at x ${x}`);
+  for (const p of forestSpots(w, wland)) assert.ok(!(p.z < g.z0 && Math.abs(p.x) < 4 + 1), `a pine on the path at ${p.x}, ${p.z}`);
 });
