@@ -31,6 +31,10 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   const own = []; // made here, freed by dispose()
   const keep = (x) => (own.push(x), x);
   let forestMaterial = null;
+  // the atlas may come after the town (it waits 10 s at most): then the grass and the pine's
+  // pictures are made again when it does (atlasArrived, from main.js)
+  let late = !atlas.image?.width;
+  let retake = null;
 
   // ---- the land ----
   const land = landGrid(g);
@@ -59,8 +63,9 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   // each triangle its own normal: the hills' low-poly facets, like the rest of the town
   landGeometry = keep(landGeometry.toNonIndexed());
   landGeometry.computeVertexNormals();
-  const grass = grassTexture(atlas, grassUV);
-  const landMaterial = keep(new THREE.MeshLambertMaterial(grass ? { map: keep(grass), vertexColors: true } : { color: "#5cc87a", vertexColors: true }));
+  const grass = keep(grassTexture());
+  paintGrass(grass, atlas, grassUV);
+  const landMaterial = keep(new THREE.MeshLambertMaterial({ map: grass, vertexColors: true }));
   const landMesh = new THREE.Mesh(landGeometry, landMaterial);
   landMesh.name = "SurroundingLand";
   landMesh.receiveShadow = true; // the town's border pines still shade it
@@ -69,8 +74,16 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   // ---- the forest: pictures of the pine ----
   if (pine) {
     const shot = photographPine(renderer, pine.geometry, atlas);
-    pine.geometry.dispose(); // a copy of the town's pine, needed only for the pictures
+    // a copy of the town's pine, needed only for the pictures
+    if (!late) pine.geometry.dispose();
     own.push(shot.target);
+    retake = () => {
+      const again = photographPine(renderer, pine.geometry, atlas); // the same frame, now with the atlas
+      pine.geometry.dispose();
+      shot.target.dispose();
+      own[own.indexOf(shot.target)] = again.target;
+      cardMaterial.map = again.target.texture;
+    };
     const spots = forestSpots(g, land);
     const card = keep(new THREE.PlaneGeometry(1, 1));
     // the card stands across the camera's view, its foot on the pine's foot; its normals face up,
@@ -112,6 +125,13 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
     wet(k) {
       forestMaterial?.color.setScalar(k);
     },
+    // the atlas came after the town: the grass and the pictures, now with it
+    atlasArrived() {
+      if (!late) return;
+      late = false;
+      paintGrass(grass, atlas, grassUV);
+      retake?.();
+    },
     dispose() {
       group.removeFromParent();
       for (const x of own) x.dispose();
@@ -120,22 +140,33 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
 }
 
 // the town's plain grass, cut out of the atlas on its own, so it can repeat over the land
-// (null if the atlas isn't here: the land is then plain green)
-function grassTexture(atlas, { u0, u1, v0, v1 }) {
-  const img = atlas.image;
-  if (!img?.width) return null;
-  const x = Math.round(u0 * img.width),
-    y = Math.round((1 - v1) * img.height),
-    w = Math.max(1, Math.round((u1 - u0) * img.width)),
-    h = Math.max(1, Math.round((v1 - v0) * img.height));
-  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
-  canvas.getContext("2d").drawImage(img, x, y, w, h, 0, 0, w, h);
-  const t = new THREE.CanvasTexture(canvas);
+function grassTexture() {
+  const t = new THREE.CanvasTexture(document.createElement("canvas"));
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = t.minFilter = THREE.NearestFilter; // the town's pixels
   t.generateMipmaps = false;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+// draws it from the atlas (plain green while the atlas isn't here)
+function paintGrass(t, atlas, { u0, u1, v0, v1 }) {
+  const img = atlas.image,
+    canvas = t.image;
+  if (!img?.width) {
+    Object.assign(canvas, { width: 1, height: 1 });
+    const c = canvas.getContext("2d");
+    c.fillStyle = "#5cc87a";
+    c.fillRect(0, 0, 1, 1);
+  } else {
+    const x = Math.round(u0 * img.width),
+      y = Math.round((1 - v1) * img.height),
+      w = Math.max(1, Math.round((u1 - u0) * img.width)),
+      h = Math.max(1, Math.round((v1 - v0) * img.height));
+    Object.assign(canvas, { width: w, height: h });
+    canvas.getContext("2d").drawImage(img, x, y, w, h, 0, 0, w, h);
+  }
+  t.dispose(); // a new size: uploaded again from scratch
+  t.needsUpdate = true;
 }
 
 // TURNS pictures of the pine, side by side, seen exactly as the camera sees the forest: straight
