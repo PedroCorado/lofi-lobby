@@ -70,14 +70,15 @@ const IP = "203.0.113.42";
 test("a wrong admin password is an event with the IP's tag, never the IP; the lock and a right one too", async () => {
   const stats = sink();
   const room = roomWith(stats);
-  for (let i = 0; i < 20; i++) await room.checkAdmin(IP, "guess" + i);
-  await room.checkAdmin("198.51.100.7", "correct horse battery staple");
+  for (let i = 0; i < 20; i++) await room.checkAdmin(IP, "guess" + i, "BR");
+  await room.checkAdmin("198.51.100.7", "correct horse battery staple", "PT");
   const kinds = stats.points.map((p) => p.blobs[0]);
   assert.equal(kinds.filter((k) => k === "sec:admin_fail").length, 19);
   assert.equal(kinds.filter((k) => k === "sec:admin_lock").length, 1);
   assert.equal(kinds.at(-1), "sec:admin_ok");
   for (const p of stats.points) {
     assert.match(p.blobs[1], /^[0-9a-f]{4}$/);
+    assert.equal(p.blobs[2], p.blobs[0] === "sec:admin_ok" ? "PT" : "BR");
     assert.ok(!JSON.stringify(p).includes(IP) && !JSON.stringify(p).includes("correct horse"));
   }
 });
@@ -107,4 +108,14 @@ test("a write from another site is refused before the room, and kept by network"
   const res = await worker.fetch(req, { STATS: stats });
   assert.equal(res.status, 403);
   assert.deepEqual(stats.points[0].blobs, ["sec:origin_refused", "as64500", "US", "/api/notes"]);
+});
+
+test("a refused write to a note keeps the route, never the note's id", async () => {
+  const stats = sink();
+  const req = new Request("https://lobby.test/api/notes/private-token", { method: "POST", headers: { Origin: "https://evil.example" }, body: "{}" });
+  Object.defineProperty(req, "cf", { value: { asn: 64500, country: "US" } });
+  const res = await worker.fetch(req, { STATS: stats });
+  assert.equal(res.status, 403);
+  assert.equal(stats.points[0].blobs[3], "/api/notes/:id");
+  assert.ok(!JSON.stringify(stats.points).includes("private-token"));
 });

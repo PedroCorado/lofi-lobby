@@ -1512,7 +1512,7 @@ export class Room {
     if (!(size > 0 && size <= LOGIN_BYTES)) return Response.json({ error: "bad request" }, { status: 400 });
     let m;
     try { m = JSON.parse(await req.text()); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
-    const check = await this.checkAdmin(ip, m?.password);
+    const check = await this.checkAdmin(ip, m?.password, req.cf?.country);
     if (!check.ok) return Response.json({ error: check.msg }, { status: 401 });
     await this.endAdminSession(req); // the cookie is about to be replaced: its session would be left with no way to log out
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(await this.adminSessions.open()), "Cache-Control": "no-store" } });
@@ -1522,7 +1522,7 @@ export class Room {
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(""), "Cache-Control": "no-store" } });
   }
   // the password, on a login only; failures counted per IP in storage, so reconnecting doesn't reset them
-  async checkAdmin(ip, password) {
+  async checkAdmin(ip, password, country) {
     // bump the "v3" prefix to drop every stored lock
     const lockKey = "admin-fail-v3:" + ip;
     const lock = (await this.state.storage.get(lockKey)) || { fails: 0, until: 0 };
@@ -1532,11 +1532,11 @@ export class Room {
       lock.until = lock.fails >= ADMIN_ATTEMPTS ? Date.now() + ADMIN_LOCK_MS : 0;
       if (lock.until) lock.fails = 0;
       await this.state.storage.put(lockKey, lock);
-      await this.sec(lock.until ? "admin_lock" : "admin_fail", ip, { value: lock.until ? ADMIN_LOCK_MS / 60_000 : 0 });
+      await this.sec(lock.until ? "admin_lock" : "admin_fail", ip, { value: lock.until ? ADMIN_LOCK_MS / 60_000 : 0, country });
       return { ok: false, msg: "invalid admin password" };
     }
     await this.state.storage.delete(lockKey);
-    await this.sec("admin_ok", ip);
+    await this.sec("admin_ok", ip, { country });
     return { ok: true };
   }
   // A security event (worker/security-log.js, docs/security-detections.md): who is the IP's tag, never the IP
@@ -1935,6 +1935,8 @@ export default {
 // A write or a WebSocket from another site: refused, and kept as a security event by network (the room
 // isn't asked, so there is no IP tag); the path says what it went for (docs/security-detections.md)
 function refuseOrigin(req, env, url) {
-  securityEvent(env.STATS, "origin_refused", { who: asnOf(req), country: req.cf?.country, detail: url.pathname });
+  // a note's id is the requester's text: only the route is kept
+  const detail = url.pathname.startsWith("/api/notes/") ? "/api/notes/:id" : url.pathname;
+  securityEvent(env.STATS, "origin_refused", { who: asnOf(req), country: req.cf?.country, detail });
   return new Response("origin not allowed", { status: 403 });
 }
