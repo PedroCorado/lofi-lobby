@@ -699,6 +699,8 @@ export class Room {
   // daily cron: keep every finished day (of the last 80) in storage, forever
   async archive() {
     await this.adminSessions.sweep();
+    // letters naming a deleted account that its deletion missed (ADR 049)
+    try { await this.forgetDeletedMail(); } catch {}
     // the wall's "last note" marks are only needed for a minute: don't keep IPs around
     const marks = await this.state.storage.list({ prefix: "note-at:" });
     const stale = [...marks].filter(([, at]) => at < Date.now() - NOTE_EVERY_MS).map(([k]) => k);
@@ -1340,6 +1342,9 @@ export class Room {
     } catch {
       return fail("that did not work, try again");
     }
+    // again, now that the tombstone refuses new letters (MailStore.add): one sent between the first sweep
+    // and the erase goes too; if this fails, the daily archive sweeps it (forgetDeletedMail)
+    try { await this.forgetMail(account.n); } catch {}
     for (const other of this.openSockets()) {
       if (other.deserializeAttachment()?.acct !== account.n) continue;
       try { other.send(JSON.stringify({ t: "github-out", deleted: true })); } catch {}

@@ -130,6 +130,18 @@ export class MailStore {
       this.db.prepare("DELETE FROM mail_blocks WHERE n = ? OR blocked_n = ?").bind(n, n),
     ]);
   }
+  /**
+   * The daily sweep (Room.archive): letters and blocks naming any deleted account (a tombstone, ADR 049)
+   * go, for one that slipped past `forget` (the deletion's second sweep failed).
+   */
+  async forgetDeleted() {
+    await this.ready();
+    const gone = "(SELECT n FROM accounts WHERE login LIKE '-deleted-%')";
+    await this.db.batch([
+      this.db.prepare(`DELETE FROM letters WHERE from_n IN ${gone} OR to_n IN ${gone}`),
+      this.db.prepare(`DELETE FROM mail_blocks WHERE n IN ${gone} OR blocked_n IN ${gone}`),
+    ]);
+  }
   async blocked(n) {
     await this.ready();
     const { results } = await this.db.prepare("SELECT blocked_n FROM mail_blocks WHERE n = ?").bind(n).all();
@@ -157,6 +169,12 @@ export function installMail(Room, { cleanText }) {
     async forgetMail(n) {
       this.mail ||= new MailStore(this.accounts.db);
       await this.mail.forget(n);
+    },
+    // once a day (archive in worker/index.js): what a deletion's last sweep missed
+    async forgetDeletedMail() {
+      if (!this.accounts.on) return;
+      this.mail ||= new MailStore(this.accounts.db);
+      await this.mail.forgetDeleted();
     },
     async mailMessage(ws, p, m) {
       const fail = (msg) => ws.send(JSON.stringify({ t: "mail-error", msg }));

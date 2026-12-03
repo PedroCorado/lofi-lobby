@@ -162,6 +162,53 @@ test("a letter on its way when an account is deleted is not written after its ma
   assert.equal(db.raw.prepare("SELECT COUNT(*) AS c FROM letters").get().c, 0);
 });
 
+test("a letter written between the deletion's first mail sweep and the erase goes too", sqlite, async () => {
+  const db = d1();
+  const accounts = new Accounts(db, storage(), "owner");
+  await accounts.signIn({ login: "owner", githubId: 1, email: null });
+  const a = await accounts.signIn({ login: "ana", githubId: 7, email: null });
+  const b = await accounts.signIn({ login: "bia", githubId: 8, email: null });
+  const room = Object.create(Room.prototype);
+  room.accounts = accounts;
+  room.state = { getWebSockets: () => [] };
+  room.forgetAccount = async () => {};
+  accounts.session = async () => ({ n: a.n });
+  const erase = accounts.erase.bind(accounts);
+  accounts.erase = async (n) => {
+    // a send that was in flight lands after forgetMail, before the tombstone
+    assert.ok(await room.mail.add({ from: b.n, to: a.n, paper: "lined", text: "just in time", replyTo: null, at: Date.now() }));
+    return erase(n);
+  };
+  const sent = [];
+  await room.deleteAccount({ deserializeAttachment: () => ({ acct: a.n }), send: (s) => sent.push(JSON.parse(s)) }, "a".repeat(48));
+  assert.deepEqual(sent, []);
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS c FROM letters").get().c, 0);
+});
+
+test("the daily archive sweeps letters and blocks naming a deleted account that its deletion missed", sqlite, async () => {
+  const { MailStore } = await import("../worker/mail.js");
+  const db = d1();
+  const accounts = new Accounts(db, storage(), "owner");
+  await accounts.signIn({ login: "owner", githubId: 1, email: null });
+  const a = await accounts.signIn({ login: "ana", githubId: 7, email: null });
+  const b = await accounts.signIn({ login: "bia", githubId: 8, email: null });
+  const c = await accounts.signIn({ login: "caio", githubId: 9, email: null });
+  const mail = new MailStore(db);
+  await mail.add({ from: a.n, to: b.n, paper: "lined", text: "left behind", replyTo: null, at: Date.now() });
+  await mail.add({ from: b.n, to: c.n, paper: "lined", text: "between two others", replyTo: null, at: Date.now() });
+  await mail.block(b.n, a.n, true);
+  await accounts.erase(a.n); // its mail sweep failed: nothing removed the letter
+  const room = Object.create(Room.prototype);
+  room.accounts = accounts;
+  room.env = {};
+  room.state = { storage: storage() };
+  room.adminSessions = { sweep: async () => {} };
+  await room.archive();
+  const letters = db.raw.prepare("SELECT from_n, to_n FROM letters").all().map((r) => [r.from_n, r.to_n]);
+  assert.deepEqual(letters, [[b.n, c.n]]);
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS c FROM mail_blocks").get().c, 0);
+});
+
 test("an account with more friends than one storage write takes (128) is still forgotten", async () => {
   const me = 7;
   const friends = Array.from({ length: 150 }, (_, i) => 100 + i);
