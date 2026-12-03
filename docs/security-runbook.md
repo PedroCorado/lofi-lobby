@@ -56,7 +56,7 @@ What to do when something goes wrong. Each play says how you notice it, what to 
    ```sh
    npx wrangler d1 execute lofi-lobby --remote --command "DELETE FROM sessions WHERE n = <account number>"
    ```
-   That stops any new connection, but **a connection already open keeps the account** until it reconnects or its session's 30 days run out. To end it now, kick that player from the admin menu (it closes their connections; the stored session is gone, so they come back as a guest).
+   That stops any new connection, but **a connection already open keeps the account** until it reconnects or its session's 30 days run out (it then loses it at its next social or mail message); deleting the rows does not end it sooner. To end those connections now, kick **every** player whose profile shows that account number (`#<n>`), one by one, from the admin menu: a kick closes the connections of the kicked player's IP only (and bans that IP for 10 minutes, everyone on it), so one kick does not reach the same account on another IP. A connection on an IP not kicked keeps the account as above. Kicked players come back as guests, since the stored session is gone.
 3. A session can't be made without a GitHub login, so they should check their GitHub account's security too.
 
 ## 7. A vulnerability report
