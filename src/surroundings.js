@@ -160,7 +160,9 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
       for (let k = 0; k < n - 1; k++)
         for (const side of [0, 1]) {
           const a = base + k * 4 + side * 2, b = a + 4;
-          bidx.push(a, b, a + 1, a + 1, b, b + 1);
+          // facing up on both sides: the outer edge is on the other hand of the water
+          if (side) bidx.push(a, b, a + 1, a + 1, b, b + 1);
+          else bidx.push(a, a + 1, b, a + 1, b + 1, b);
         }
       (banks.idx ||= []).push(...bidx);
     }
