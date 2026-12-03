@@ -58,3 +58,30 @@ test("the daily archive deletes the sessions past their 30 days, and keeps the o
   assert.equal(await accounts.pruneSessions(), 1);
   assert.equal((await accounts.session("gh:new"))?.login, "pedro");
 });
+
+test("a connection open past its session's end loses the account at its next social or mail message", async () => {
+  const { Room } = await import("../worker/index.js");
+  const room = Object.create(Room.prototype);
+  const sent = [];
+  let detached = 0;
+  room.setContributor = async (ws, account) => { if (!account) detached++; };
+  const ws = { send: (s) => sent.push(JSON.parse(s)) };
+  // still within the session: nothing happens
+  assert.equal(await room.sessionEnded(ws, { acct: 4, acctUntil: Date.now() + 60_000 }), false);
+  assert.equal(detached, 0);
+  // past it: told, and a guest from now on
+  assert.equal(await room.sessionEnded(ws, { acct: 4, acctUntil: Date.now() - 1 }), true);
+  assert.equal(detached, 1);
+  assert.deepEqual(sent, [{ t: "github-out", expired: true }]);
+  // a guest has nothing to lose
+  assert.equal(await room.sessionEnded(ws, {}), false);
+});
+
+test("a session looked up says when it ends: SESSION_MS after its login", sqlite, async () => {
+  const db = d1();
+  const accounts = new Accounts(db, storage(), "owner");
+  const a = await accounts.signIn({ login: "ana", githubId: 7, email: null });
+  const at = Date.now() - 1000;
+  await db.prepare("INSERT INTO sessions (hash, n, created_at) VALUES (?, ?, ?)").bind("gh:x", a.n, at).run();
+  assert.equal((await accounts.session("gh:x")).until, at + SESSION_MS);
+});

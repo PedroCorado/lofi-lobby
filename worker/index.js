@@ -228,7 +228,7 @@ import { installSocial } from "./social.js";
 import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
-import { Accounts, primaryEmail } from "./accounts.js";
+import { Accounts, SESSION_MS, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -1144,6 +1144,8 @@ export class Room {
       await this.setContributor(ws, null);
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
+    } else if ((m.t === "dm" || SOCIAL.includes(m.t) || MAIL_TYPES.includes(m.t)) && (await this.sessionEnded(ws, p))) {
+      return; // the session this connection logged in with is over: it is a guest now, and was told
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
     } else if (MAIL_TYPES.includes(m.t)) {
@@ -1321,6 +1323,14 @@ export class Room {
   }
   // "Log out everywhere": the account whose session this is loses every session it has (a phone left
   // logged in, a shared computer), and its other open connections become guests at once.
+  // A connection logged in with a session that has ended since (SESSION_MS) loses the account: the
+  // lookup that ends a session only runs on a login or a resume, and a socket can stay open longer.
+  async sessionEnded(ws, p) {
+    if (p.acct == null || !(Date.now() >= p.acctUntil)) return false;
+    try { ws.send(JSON.stringify({ t: "github-out", expired: true })); } catch {}
+    await this.setContributor(ws, null);
+    return true;
+  }
   async logoutEverywhere(ws, session) {
     let account;
     try {
@@ -1360,8 +1370,8 @@ export class Room {
     const was = p.acct ?? -1;
     p.gh = login;
     p.prs = Math.min(9999, counts[login] | 0);
-    if (account) p.acct = account.n;
-    else delete p.acct;
+    if (account) (p.acct = account.n), (p.acctUntil = account.until ?? Date.now() + SESSION_MS); // a new login: SESSION_MS from now
+    else delete p.acct, delete p.acctUntil;
     ws.serializeAttachment(p);
     if (p.prs !== before) this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     const now = p.acct ?? -1;

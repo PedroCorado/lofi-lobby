@@ -211,7 +211,8 @@ export class Accounts {
     await this.ready();
     const row = await this.db.prepare(`SELECT ${COLUMNS.split(", ").map((c) => "a." + c).join(", ")}, s.created_at AS session_at FROM sessions s JOIN accounts a ON a.n = s.n WHERE s.hash = ?`).bind(hash).first();
     // a session lasts SESSION_MS from its login: past that, it is ended and the browser logs in again
-    if (row?.github_id != null && !sessionOver(row.session_at, now)) return account(row);
+    // (until: when it ends, so a connection that stays open past it loses the account too)
+    if (row?.github_id != null && !sessionOver(row.session_at, now)) return { ...account(row), until: row.session_at + SESSION_MS };
     if (row) await this.db.prepare("DELETE FROM sessions WHERE hash = ?").bind(hash).run();
     await this.storage.delete(hash);
     return null;

@@ -4999,6 +4999,7 @@ function connect() {
     else if (m.t === "github-out") {
       // the server no longer knows this session: this browser has to log in again
       try { localStorage.removeItem("github-session"); } catch {}
+      if (m.expired) addToHistory("system", "github: your login is 30 days old, log in again");
       social.sessionEnded();
     }
     else if (m.t === "news") news.changed();
@@ -5858,9 +5859,11 @@ function githubSession() {
 }
 // everywhere: every browser logged in to this account is logged out too (a phone, a shared computer)
 function githubLogout(everywhere = false) {
+  // offline, nothing would reach the room: keep the session, so logging out can be tried again
+  if (ws?.readyState !== 1) return addToHistory("system", "github: can't log out while offline, try again in a moment");
   const session = githubSession();
   try { localStorage.removeItem("github-session"); } catch {}
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session, ...(everywhere && { everywhere: true }) }));
+  ws.send(JSON.stringify({ t: "github-out", session, ...(everywhere && { everywhere: true }) }));
   addToHistory("system", everywhere ? "github: logged out on every device" : "github: logged out");
 }
 function startGithubLogin() {
