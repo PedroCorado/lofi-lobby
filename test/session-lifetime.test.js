@@ -129,3 +129,55 @@ test("log out everywhere detaches every other socket, even when one of them fail
   await room.logoutEverywhere(sock({ id: 3, acct: 4 }), "c".repeat(48));
   assert.deepEqual(detached, [1, 2]);
 });
+
+// the room answers a logout only once the session(s) are gone; the browser keeps its session until then
+function logoutRoom(accounts) {
+  return import("../worker/index.js").then(({ Room }) => {
+    const room = Object.create(Room.prototype);
+    room.logouts = 0;
+    room.loggedOut = new Map();
+    room.state = { getWebSockets: () => [] };
+    room.setContributor = async (ws) => { ws.p.acct = undefined; };
+    room.accounts = { on: true, ...accounts };
+    return room;
+  });
+}
+
+test("a logout is answered github-out-ok once its session is closed", async () => {
+  const closed = [];
+  const room = await logoutRoom({ closeSession: async (h) => void closed.push(h) });
+  const ws = sock({ id: 1, acct: 4 });
+  await room.githubOut(ws, { t: "github-out", session: "a".repeat(48) });
+  assert.equal(closed.length, 1);
+  assert.equal(ws.p.acct, undefined);
+  assert.deepEqual(ws.sent, [{ t: "github-out-ok", everywhere: false }]);
+});
+
+test("a logout everywhere is answered github-out-ok, everywhere, once every session is closed", async () => {
+  let all = 0;
+  const room = await logoutRoom({ session: async () => ({ n: 4 }), closeSessions: async () => void all++, closeSession: async () => {} });
+  const ws = sock({ id: 1, acct: 4 });
+  await room.githubOut(ws, { t: "github-out", session: "a".repeat(48), everywhere: true });
+  assert.equal(all, 1);
+  assert.deepEqual(ws.sent, [{ t: "github-out-ok", everywhere: true }]);
+});
+
+test("a logout the database could not carry out is answered github-out-failed, and the connection keeps its account", async () => {
+  const down = async () => { throw new Error("D1 down"); };
+  for (const [accounts, everywhere] of [[{ closeSession: down }, false], [{ session: async () => ({ n: 4 }), closeSessions: down, closeSession: async () => {} }, true]]) {
+    const room = await logoutRoom(accounts);
+    const ws = sock({ id: 1, acct: 4 });
+    await room.githubOut(ws, { t: "github-out", session: "a".repeat(48), everywhere });
+    assert.equal(ws.p.acct, 4);
+    assert.deepEqual(ws.sent, [{ t: "github-out-failed" }]);
+  }
+});
+
+test("a logout the rate limit drops is answered github-out-failed, not dropped in silence", async () => {
+  const room = await logoutRoom({ closeSession: async () => assert.fail("must not run") });
+  room.allowed = () => false;
+  const ws = sock({ id: "p1", ip: "10.0.0.1", joinedAt: 1, acct: 4 });
+  await room.webSocketMessage(ws, JSON.stringify({ t: "github-out", session: "a".repeat(48) }));
+  assert.equal(ws.p.acct, 4);
+  assert.deepEqual(ws.sent, [{ t: "github-out-failed" }]);
+});

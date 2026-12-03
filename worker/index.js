@@ -52,6 +52,7 @@
 //                                                               also on join. Between visits the owls perch by the room clock)
 //                     { t: "github-code", code, url, every, until }   (type code at url; ask again every `every` seconds)
 //                     { t: "github-ok", session, login, prs } | { t: "github-fail", msg } | { t: "github-out" }
+//                     { t: "github-out-ok", everywhere } | { t: "github-out-failed" }   (the answer to a logout this browser asked)
 //                     { t: "account", ... } | { t: "acct", id, n } | { t: "profile", ... } | { t: "friends", ... } | { t: "dm", ... }
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
@@ -925,6 +926,8 @@ export class Room {
       if (type === "chat") this.strike(ws, p.ip);
       // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
+      // nor is a logout dropped in silence: the browser keeps its session until the room confirms (githubOut)
+      if (m.t === "github-out") ws.send(JSON.stringify({ t: "github-out-failed" }));
       return;
     }
 
@@ -1137,13 +1140,7 @@ export class Room {
     } else if (m.t === "github") {
       await this.githubResume(ws, m.session);
     } else if (m.t === "github-out") {
-      if (typeof m.session === "string" && GH_SESSION.test(m.session)) {
-        // everywhere: every session of the account this session is (proven by the session, never a number
-        // the client sends), and its other tabs are told
-        if (m.everywhere === true) await this.logoutEverywhere(ws, m.session);
-        try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
-      }
-      await this.setContributor(ws, null);
+      await this.githubOut(ws, m);
     } else if (m.t === "rps") {
       await this.rpsMessage(ws, p, m);
     } else if ((m.t === "dm" || SOCIAL.includes(m.t) || MAIL_TYPES.includes(m.t)) && (await this.sessionEnded(ws, p))) {
@@ -1333,14 +1330,38 @@ export class Room {
     await this.setContributor(ws, null);
     return true;
   }
+  // A logout asked by this browser ({ t: "github-out", session, everywhere? }). The answer comes once
+  // the session(s) are gone: { t: "github-out-ok", everywhere } (everywhere: every session of the account
+  // ended, false when this session had already ended and so proves no account), or { t: "github-out-failed" }
+  // (the browser keeps its session to try again).
+  async githubOut(ws, m) {
+    let everywhere = false;
+    if (this.accounts.on && typeof m.session === "string" && GH_SESSION.test(m.session)) {
+      // everywhere: every session of the account this session is (proven by the session, never a number
+      // the client sends), and its other tabs are told
+      if (m.everywhere === true) {
+        const done = await this.logoutEverywhere(ws, m.session);
+        if (done === false) return void ws.send(JSON.stringify({ t: "github-out-failed" }));
+        everywhere = done === true;
+      }
+      try {
+        await this.accounts.closeSession(await sessionKey(m.session));
+      } catch {
+        return void ws.send(JSON.stringify({ t: "github-out-failed" }));
+      }
+    }
+    try { await this.setContributor(ws, null); } catch {}
+    ws.send(JSON.stringify({ t: "github-out-ok", everywhere }));
+  }
+  /** @returns {Promise<boolean|null>} its sessions ended; false: the database failed; null: no account has that session */
   async logoutEverywhere(ws, session) {
     let account;
     try {
       account = await this.accounts.session(await sessionKey(session));
-      if (!account) return;
+      if (!account) return null;
       await this.accounts.closeSessions(account.n);
     } catch {
-      return;
+      return false;
     }
     this.loggedOut.set(account.n, ++this.logouts); // a resume still waiting on its lookup does not attach it
     for (const other of this.openSockets()) {
@@ -1349,6 +1370,7 @@ export class Room {
       try { other.send(JSON.stringify({ t: "github-out" })); } catch {}
       try { await this.setContributor(other, null); } catch {} // one socket closing does not keep the rest attached
     }
+    return true;
   }
   // A browser that logged in before comes back with its session.
   async githubResume(ws, session) {

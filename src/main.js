@@ -4996,6 +4996,8 @@ function connect() {
       closeGithubLogin();
       addToHistory("system", m.msg);
     }
+    else if (m.t === "github-out-ok") githubLogoutDone(m);
+    else if (m.t === "github-out-failed") githubLogoutDone(false);
     else if (m.t === "github-out") {
       // the server no longer knows this session: this browser has to log in again
       try { localStorage.removeItem("github-session"); } catch {}
@@ -5857,14 +5859,28 @@ let githubPoll = 0;
 function githubSession() {
   try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
 }
-// everywhere: every browser logged in to this account is logged out too (a phone, a shared computer)
+// everywhere: every browser logged in to this account is logged out too (a phone, a shared computer).
+// The session is kept until the room confirms it ended ("github-out-ok"): a request the room dropped or
+// could not carry out ("github-out-failed", or no answer) leaves it here, so logging out can be tried again.
+let githubOutWait = 0, githubOutEverywhere = false;
 function githubLogout(everywhere = false) {
   // offline, nothing would reach the room: keep the session, so logging out can be tried again
   if (ws?.readyState !== 1) return addToHistory("system", "github: can't log out while offline, try again in a moment");
-  const session = githubSession();
+  if (githubOutWait) return addToHistory("system", "github: logging out, wait a moment");
+  ws.send(JSON.stringify({ t: "github-out", session: githubSession(), ...(everywhere && { everywhere: true }) }));
+  githubOutEverywhere = everywhere;
+  githubOutWait = setTimeout(() => githubLogoutDone(false), 8000);
+}
+// the room's answer to githubLogout (m: "github-out-ok"), or none (false: failed or no answer in time)
+function githubLogoutDone(m) {
+  if (!m && !githubOutWait) return; // a failure already told (the answer came after the wait)
+  clearTimeout(githubOutWait);
+  githubOutWait = 0;
+  if (!m) return addToHistory("system", "github: logging out did not go through, try again");
   try { localStorage.removeItem("github-session"); } catch {}
-  ws.send(JSON.stringify({ t: "github-out", session, ...(everywhere && { everywhere: true }) }));
-  addToHistory("system", everywhere ? "github: logged out on every device" : "github: logged out");
+  if (m.everywhere) addToHistory("system", "github: logged out on every device");
+  // this login had already ended, so it could not say which account's other devices to log out
+  else addToHistory("system", githubOutEverywhere ? "github: logged out here, but this login had already ended: log in again to log out every device" : "github: logged out");
 }
 function startGithubLogin() {
   if (!MULTIPLAYER || ws?.readyState !== 1) return addToHistory("system", "github login needs the room: you are offline");
