@@ -11,7 +11,11 @@
   Cross-Origin-Opener-Policy: same-origin
 
 # The stats page still has its script inline (it is changing in another pull request): until it moves
-# to a file, its own policy lets inline scripts in, and nothing else changes.
+# to a file, its own policy lets inline scripts in, and nothing else changes. Served at /stats (the
+# assets redirect /stats.html there, and header rules match the path asked for), so both paths have it.
+/stats
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 /stats.html
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
