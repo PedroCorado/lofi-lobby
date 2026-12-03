@@ -338,6 +338,8 @@ export class Room {
     this.leftSockets = new WeakSet();
     this.tttQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
+    this.logouts = 0; // "log out everywhere" done in this instance, counted
+    this.loggedOut = new Map(); // account -> the count when it logged out everywhere
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
@@ -1340,16 +1342,18 @@ export class Room {
     } catch {
       return;
     }
+    this.loggedOut.set(account.n, ++this.logouts); // a resume still waiting on its lookup does not attach it
     for (const other of this.openSockets()) {
       const q = other.deserializeAttachment();
       if (other === ws || !q || q.left || q.acct !== account.n) continue;
       try { other.send(JSON.stringify({ t: "github-out" })); } catch {}
-      await this.setContributor(other, null);
+      try { await this.setContributor(other, null); } catch {} // one socket closing does not keep the rest attached
     }
   }
   // A browser that logged in before comes back with its session.
   async githubResume(ws, session) {
     if (typeof session !== "string" || !GH_SESSION.test(session) || !this.accounts.on) return;
+    const seen = this.logouts;
     let account;
     try {
       account = await this.accounts.session(await sessionKey(session));
@@ -1357,15 +1361,21 @@ export class Room {
       return; // the accounts database did not answer: a guest for now, the browser keeps its session
     }
     if (!account) return void ws.send(JSON.stringify({ t: "github-out" }));
-    await this.setContributor(ws, account);
+    await this.setContributor(ws, account, seen);
   }
   // Whose connection this is: its account (worker/accounts.js; null = nobody) and how many merged pull
   // requests its GitHub login has; everyone is told.
-  async setContributor(ws, account) {
+  // seen: for a resume, the logout count before its session was looked up; if the account logged out
+  // everywhere since then, that session is over and the connection stays a guest
+  async setContributor(ws, account, seen) {
     const login = account?.login || "";
     const counts = login ? await this.contributors() : {};
     const p = ws.deserializeAttachment();
     if (!p || p.left) return 0;
+    if (account && seen != null && (this.loggedOut.get(account.n) ?? 0) > seen) {
+      try { ws.send(JSON.stringify({ t: "github-out" })); } catch {}
+      return p.prs | 0;
+    }
     const before = p.prs | 0;
     const was = p.acct ?? -1;
     p.gh = login;

@@ -85,3 +85,47 @@ test("a session looked up says when it ends: SESSION_MS after its login", sqlite
   await db.prepare("INSERT INTO sessions (hash, n, created_at) VALUES (?, ?, ?)").bind("gh:x", a.n, at).run();
   assert.equal((await accounts.session("gh:x")).until, at + SESSION_MS);
 });
+
+// a socket for the Room's methods: its attachment, and what it was sent
+function sock(p) {
+  const sent = [];
+  return { p, sent, readyState: 1, send: (s) => sent.push(JSON.parse(s)), deserializeAttachment() { return this.p; }, serializeAttachment(q) { this.p = q; } };
+}
+
+test("a resume still looking up its session does not attach an account that logged out everywhere meanwhile", async () => {
+  const { Room } = await import("../worker/index.js");
+  const room = Object.create(Room.prototype);
+  room.logouts = 0;
+  room.loggedOut = new Map();
+  room.contributors = async () => ({});
+  room.broadcast = () => {};
+  let answer;
+  const pedro = { n: 4, login: "pedro", until: Date.now() + 60_000 };
+  room.accounts = { on: true, session: () => new Promise((r) => (answer = r)), closeSessions: async () => 2 };
+  const late = sock({ id: 1 });
+  const resume = room.githubResume(late, "a".repeat(48));
+  await new Promise((r) => setTimeout(r, 10)); // the lookup is in flight
+  const lookup = answer;
+  room.accounts.session = async () => pedro;
+  room.state = { getWebSockets: () => [] };
+  await room.logoutEverywhere(sock({ id: 2, acct: 4 }), "b".repeat(48));
+  lookup(pedro); // it read the session before it was deleted
+  await resume;
+  assert.equal(late.p.acct, undefined);
+  assert.deepEqual(late.sent, [{ t: "github-out" }]);
+});
+
+test("log out everywhere detaches every other socket, even when one of them fails", async () => {
+  const { Room } = await import("../worker/index.js");
+  const room = Object.create(Room.prototype);
+  room.logouts = 0;
+  room.loggedOut = new Map();
+  room.accounts = { on: true, session: async () => ({ n: 4, login: "pedro" }), closeSessions: async () => 3 };
+  const a = sock({ id: 1, acct: 4 });
+  const b = sock({ id: 2, acct: 4 });
+  room.state = { getWebSockets: () => [a, b] };
+  const detached = [];
+  room.setContributor = async (ws) => { detached.push(ws.p.id); if (ws === a) throw new TypeError("closed"); };
+  await room.logoutEverywhere(sock({ id: 3, acct: 4 }), "c".repeat(48));
+  assert.deepEqual(detached, [1, 2]);
+});
