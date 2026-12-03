@@ -88,16 +88,22 @@ export function createSantaPhoto({ render }) {
     }
     c.restore();
     c.textAlign = "center";
-    c.font = `${Math.round(34 * k)}px Silkscreen, monospace`;
+    // the font at its size, smaller when the text (and pad) would run past the frame: a narrow screen
+    const font = (text, px, pad) => {
+      c.font = `${Math.round(px * k)}px Silkscreen, monospace`;
+      const room = W - 2 * b - pad, w = c.measureText(text).width;
+      if (w > room) c.font = `${Math.max(8, Math.floor((px * k * room) / w))}px Silkscreen, monospace`;
+    };
+    font(words.title, 34, 6 * k);
     c.lineWidth = 6 * k;
     c.strokeStyle = "#8e1f1c";
     c.strokeText(words.title, W / 2, 80 * k);
     c.fillStyle = "#fff";
     c.fillText(words.title, W / 2, 80 * k);
-    c.font = `${Math.round(16 * k)}px Silkscreen, monospace`;
+    font(words.sub, 16, 0);
     c.fillStyle = "#ffd66b";
     c.fillText(words.sub, W / 2, 106 * k);
-    c.font = `${Math.round(16 * k)}px Silkscreen, monospace`;
+    font(words.who, 16, 32 * k);
     const tw = c.measureText(words.who).width + 32 * k;
     c.fillStyle = "rgba(20, 10, 10, 0.72)";
     c.fillRect(W / 2 - tw / 2, H - 86 * k, tw, 38 * k);
