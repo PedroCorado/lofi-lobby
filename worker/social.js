@@ -311,12 +311,14 @@ export function installSocial(Room, { cleanText, roomOf }) {
     },
     async chatAccept(p, other) {
       const me = p.acct;
+      // the account is asked for first, as in friend: no network wait between reading the lists and
+      // writing them back
+      const them = await this.accounts.get(other);
       const mine = await this.friendsOf(me);
       if (!(mine.ci[other] > Date.now())) return;
       delete mine.ci[other];
       // an invitation lives only in its recipient's list: one from an account deleted since is dropped
       // here, so accepting it can't bring that account back into anyone's lists
-      const them = await this.accounts.get(other);
       if (!them) {
         await this.state.storage.put("friends:" + me, mine);
         return this.sendFriends(me);

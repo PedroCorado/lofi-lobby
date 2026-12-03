@@ -98,12 +98,16 @@ export class Accounts {
    * e-mail, name, look, bio, links, its sessions, the likes it gave and got), and the row stays only as
    * a tombstone holding its number, so that number is never given to another account (MAX(n) + 1
    * would hand it on, and with it whatever still names it). The repository owner's account (0) can't
-   * be deleted here: its next login would need that number again.
+   * be deleted here: its next login would need that number again. Its copy from before D1, left in the
+   * room's storage (ADR 015), goes too, first, so a failure here leaves the account to delete again.
    * @returns {Promise<boolean>} it was deleted
    */
   async erase(n) {
     await this.ready();
     if (!Number.isSafeInteger(n) || n <= 0) return false;
+    const old = await this.storage.get("acct:" + n);
+    if (typeof old?.login === "string" && (await this.storage.get("acct-of:" + old.login)) === n) await this.storage.delete("acct-of:" + old.login);
+    await this.storage.delete("acct:" + n);
     const r = await this.db.batch([
       this.db.prepare("UPDATE accounts SET login = ?, github_id = NULL, email = NULL, name = NULL, color = NULL, gender = NULL, cap = NULL, bio = NULL, links = NULL, deleted_at = ? WHERE n = ? AND deleted_at IS NULL").bind(`-deleted-${n}`, Date.now(), n),
       this.db.prepare("DELETE FROM sessions WHERE n = ?").bind(n),

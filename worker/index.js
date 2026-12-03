@@ -1343,7 +1343,7 @@ export class Room {
     for (const other of this.openSockets()) {
       if (other.deserializeAttachment()?.acct !== account.n) continue;
       try { other.send(JSON.stringify({ t: "github-out", deleted: true })); } catch {}
-      await this.setContributor(other, null);
+      try { await this.setContributor(other, null); } catch {} // one socket closing does not keep the rest attached
     }
   }
   async githubResume(ws, session) {

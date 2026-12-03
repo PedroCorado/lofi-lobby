@@ -57,6 +57,23 @@ test("an account deleted is a tombstone: nothing about the person, its number ne
   assert.notEqual((await accounts.signIn({ login: "pedro", githubId: 42, email: null })).n, me.n);
 });
 
+test("an account's copy from before D1 leaves the room's storage when it is deleted", sqlite, async () => {
+  const room = storage({
+    "acct:3": { n: 3, login: "pedro", at: 1, name: "Pedro" },
+    "acct-of:pedro": 3,
+    "acct:4": { n: 4, login: "ana", at: 1 },
+    "acct-of:ana": 4,
+  });
+  const accounts = new Accounts(d1(), room, "owner");
+  await accounts.ready(); // copies them to D1
+  assert.equal(await accounts.erase(3), true);
+  assert.equal(room.map.has("acct:3"), false);
+  assert.equal(room.map.has("acct-of:pedro"), false);
+  // someone else's stays
+  assert.equal(room.map.get("acct-of:ana"), 4);
+  assert.ok(room.map.has("acct:4"));
+});
+
 test("the repository owner's account can't be deleted from the game", sqlite, async () => {
   const accounts = new Accounts(d1(), storage(), "owner");
   const owner = await accounts.signIn({ login: "owner", githubId: 1, email: null });
@@ -175,4 +192,34 @@ test("an invitation from an account deleted since can't bring it back", async ()
   assert.equal(kept.map.has("friends:" + gone), false);
   assert.deepEqual(kept.map.get("friends:" + me).c, []);
   assert.deepEqual(kept.map.get("friends:" + me).ci, {});
+});
+
+test("deleting detaches every connection of the account, even when one of them fails", async () => {
+  const room = Object.create(Room.prototype);
+  room.accounts = { on: true, session: async () => ({ n: 4 }), erase: async () => true };
+  room.forgetAccount = async () => {};
+  room.forgetMail = async () => {};
+  const sock = (id) => ({ id, readyState: 1, send() {}, deserializeAttachment: () => ({ id, acct: 4 }) });
+  const [a, b, c] = [sock(1), sock(2), sock(3)];
+  room.state = { getWebSockets: () => [a, b, c] };
+  const detached = [];
+  room.setContributor = async (ws) => { detached.push(ws.id); if (ws === a) throw new TypeError("closed"); };
+  await room.deleteAccount(c, "a".repeat(48));
+  assert.deepEqual(detached, [1, 2, 3]);
+});
+
+test("accepting a chat invitation keeps a friend added while the account was looked up", async () => {
+  const me = 8, from = 5;
+  const kept = storage({ ["friends:" + me]: { f: [], in: [], out: [], c: [], ci: { [from]: Date.now() + 60_000 }, unread: {} } });
+  const room = Object.create(Room.prototype);
+  room.state = { storage: kept };
+  room.accounts = {
+    // another message for account 8 lands while D1 answers: friend 9 is added
+    get: async () => { kept.map.set("friends:" + me, { ...kept.map.get("friends:" + me), f: [9] }); return { n: from, name: "ana" }; },
+  };
+  room.sendFriends = async () => {};
+  room.sendTo = () => {};
+  await room.chatAccept({ acct: me, name: "bia" }, from);
+  assert.deepEqual(kept.map.get("friends:" + me).f, [9]);
+  assert.deepEqual(kept.map.get("friends:" + me).c, [from]);
 });
