@@ -1011,11 +1011,12 @@ export class Room {
       // with the seat the room really has for them
       const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < seatsIn(room) ? m.seat : -1;
       await this.queueTtt(async () => {
+        // the seat beside Santa is for a minute: whoever has had it longer gives it up now (before
+        // reading the sender's seat, so one whose minute is over asks from standing, and gets the rest)
+        if (room === HOME && seat === SANTA_SEAT) this.freeSanta(Date.now());
         const current = ws.deserializeAttachment();
         if (!current || current.left || ws.readyState !== 1) return;
         const prevSeat = current.seat ?? -1;
-        // the seat beside Santa is for a minute: whoever has had it longer gives it up now
-        if (room === HOME && seat === SANTA_SEAT) this.freeSanta(Date.now());
         if (seat >= 0 && this.players(room).some((q) => q.id !== current.id && q.seat === seat)) {
           seatReply(prevSeat);
           return;
