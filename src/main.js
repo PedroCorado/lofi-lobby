@@ -757,8 +757,8 @@ function reshapeTown(root) {
     // their decks over the water; their rails (and the pier's crates) are what nobody walks through
     const bridge = bridgeGeometries({ ...BRIDGE, y: top });
     const pier = pierGeometries(PIER, top, POND.bedY);
-    addMesh(inRoot(bridge.geometries), townSolidMaterial, "Bridge");
-    addMesh(inRoot(pier.geometries), townSolidMaterial, "Pier");
+    deckMeshes.add(addMesh(inRoot(bridge.geometries), townSolidMaterial, "Bridge"));
+    deckMeshes.add(addMesh(inRoot(pier.geometries), townSolidMaterial, "Pier"));
     for (const r of [...bridge.rails, ...pier.solids]) solidBoxes.push(new THREE.Box3(new THREE.Vector3(r.x0, top, r.z0), new THREE.Vector3(r.x1, top + 4, r.z1)));
   }
   // trees: the groves and the island's pine. The model's own pines, a square of rows two deep around
@@ -2438,6 +2438,7 @@ function townAt(x, z) {
 }
 const waterMeshes = new Set();
 const edgeMeshes = new Set();
+const deckMeshes = new Set(); // the bridge and the pier: floors over the creeks, stood on like the ground
 const solidBoxes = [];
 // extra margin in front (camera side, +z) and on the sides: the sprite is
 // wide and stands upright, so it "enters" the object before the feet touch it
@@ -2500,6 +2501,11 @@ function groundHeight(x, z) {
   if (!townMeshes.length) return 0;
   const hits = rayDown(x, z);
   return hits.length ? hits[hits.length - 1].point.y : 0;
+}
+// where you stand: the ground, or a deck over the water there (still not a roof)
+function standHeight(x, z) {
+  const top = townMeshes.length ? rayDown(x, z).find((h) => !edgeMeshes.has(h.object)) : null;
+  return top && deckMeshes.has(top.object) ? top.point.y : groundHeight(x, z);
 }
 
 // A point is "open" if the ground is flat within radius r (nothing tall nearby)
@@ -2863,7 +2869,8 @@ function buildCatNavGrid() {
       hasHit: hits.length > 0 && floorHits.length > 0,
       water,
       topY: floorHits.length ? floorHits[0].point.y : 0,
-      groundY: hits.length ? hits[hits.length - 1].point.y : 0,
+      // a deck is the ground there (not the creek's bed under it)
+      groundY: deckMeshes.has(floorHits[0]?.object) ? floorHits[0].point.y : hits.length ? hits[hits.length - 1].point.y : 0,
     };
     groundCache.set(key, hit);
     return hit;
@@ -4115,7 +4122,7 @@ function walkLineClear(a, b) {
 // the points to walk through to reach `goal`, or null when there is no way there
 function planClickWalk(goal) {
   const start = { x: pos.x, z: pos.z, y: pos.y };
-  const freeAt = (x, z) => isFree(x, z, groundHeight(x, z));
+  const freeAt = (x, z) => isFree(x, z, standHeight(x, z));
   if (sceneId === HOME && catNav.nodes.length) {
     const nodes = catNav.nodes;
     // clicked on a roof, the pond or a lamp: the walkable spot nearest to it
