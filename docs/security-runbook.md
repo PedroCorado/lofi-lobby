@@ -51,11 +51,13 @@ What to do when something goes wrong. Each play says how you notice it, what to 
 
 **You notice:** a player says their account did something they didn't.
 
-1. **Contain.** They press **log out on every device** on their profile ([ADR 048](adr/048-session-lifetime.md)), or the owner ends every session of that account:
+1. **Contain.** Best: they press **log out on every device** on their profile ([ADR 048](adr/048-session-lifetime.md)). It ends every stored session **and** turns the account's open connections into guests at once.
+2. If they can't, the owner ends every stored session of that account:
    ```sh
    npx wrangler d1 execute lofi-lobby --remote --command "DELETE FROM sessions WHERE n = <account number>"
    ```
-2. A session can't be made without a GitHub login, so they should check their GitHub account's security too.
+   That stops any new connection, but **a connection already open keeps the account** until it reconnects or its session's 30 days run out. To end it now, kick that player from the admin menu (it closes their connections; the stored session is gone, so they come back as a guest).
+3. A session can't be made without a GitHub login, so they should check their GitHub account's security too.
 
 ## 7. A vulnerability report
 
@@ -71,7 +73,7 @@ LGPD art. 18, GDPR art. 17.
 
 1. With an account: **delete my account** on their profile erases it ([ADR 049](adr/049-delete-your-account.md)). Logging in with GitHub is what proves it is theirs, so point them there rather than deleting on request.
 2. Notes without an account carry only the name they typed: the admin deletes them.
-3. Answer them when it is done. The law gives 15 days in Brazil.
+3. **Act at once, and answer at once.** Deleting from the profile is immediate. If it can't be done right away (they can't log in, or something fails), reply straight away saying so and why, and what happens next: don't wait until it is done to answer (ANPD's guidance on art. 18). The 15 days in the LGPD (art. 19) are for a full confirmation or a full statement of the data held, when they ask for one.
 
 ## After an incident
 
