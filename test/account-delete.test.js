@@ -112,6 +112,7 @@ test("deleting needs the account's own session, checked again by the room", asyn
 test("a deleted account's letters, sent and received, and its mail blocks go with it", sqlite, async () => {
   const { MailStore } = await import("../worker/mail.js");
   const db = d1();
+  await new Accounts(db, storage(), "owner").ready(); // the same D1 as the accounts, as in the Worker
   const mail = new MailStore(db);
   const at = Date.now();
   await mail.add({ from: 5, to: 6, paper: "lined", text: "from the one who leaves", replyTo: null, at });
@@ -125,4 +126,53 @@ test("a deleted account's letters, sent and received, and its mail blocks go wit
   assert.deepEqual(letters, [[6, 7]]);
   const blocks = db.raw.prepare("SELECT n, blocked_n FROM mail_blocks").all().map((r) => [r.n, r.blocked_n]);
   assert.deepEqual(blocks, [[8, 9]]);
+});
+
+test("a letter on its way when an account is deleted is not written after its mail was forgotten", sqlite, async () => {
+  const { MailStore } = await import("../worker/mail.js");
+  const db = d1();
+  const accounts = new Accounts(db, storage(), "owner");
+  await accounts.signIn({ login: "owner", githubId: 1, email: null });
+  const a = await accounts.signIn({ login: "ana", githubId: 7, email: null });
+  const b = await accounts.signIn({ login: "bia", githubId: 8, email: null });
+  const mail = new MailStore(db);
+  assert.ok(await mail.add({ from: a.n, to: b.n, paper: "lined", text: "before", replyTo: null, at: Date.now() }));
+  await mail.forget(a.n);
+  await accounts.erase(a.n);
+  // the send that was in flight lands now: refused, in the same statement as the insert
+  assert.equal(await mail.add({ from: a.n, to: b.n, paper: "lined", text: "late", replyTo: null, at: Date.now() }), null);
+  assert.equal(await mail.add({ from: b.n, to: a.n, paper: "lined", text: "late reply", replyTo: null, at: Date.now() }), null);
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS c FROM letters").get().c, 0);
+});
+
+test("an account with more friends than one storage write takes (128) is still forgotten", async () => {
+  const me = 7;
+  const friends = Array.from({ length: 150 }, (_, i) => 100 + i);
+  const seed = { ["friends:" + me]: { f: friends, in: [], out: [], c: [], ci: {}, unread: {} } };
+  for (const f of friends) seed["friends:" + f] = { f: [me], in: [], out: [], c: [], ci: {}, unread: {} };
+  const kept = storage(seed);
+  const put = kept.put;
+  kept.put = async (k, v) => {
+    if (typeof k === "object") assert.ok(Object.keys(k).length <= 128, "at most 128 keys a put");
+    return put(k, v);
+  };
+  const room = Object.create(Room.prototype);
+  room.state = { storage: kept };
+  room.sendFriends = async () => {};
+  await room.forgetAccount(me);
+  for (const f of friends) assert.deepEqual(kept.map.get("friends:" + f).f, []);
+});
+
+test("an invitation from an account deleted since can't bring it back", async () => {
+  const me = 8, gone = 5;
+  const kept = storage({ ["friends:" + me]: { f: [], in: [], out: [], c: [], ci: { [gone]: Date.now() + 60_000 }, unread: {} } });
+  const room = Object.create(Room.prototype);
+  room.state = { storage: kept };
+  room.accounts = { get: async () => null }; // account 5 was deleted
+  room.sendFriends = async () => {};
+  room.sendTo = () => assert.fail("no chat opens");
+  await room.chatAccept({ acct: me, name: "bia" }, gone);
+  assert.equal(kept.map.has("friends:" + gone), false);
+  assert.deepEqual(kept.map.get("friends:" + me).c, []);
+  assert.deepEqual(kept.map.get("friends:" + me).ci, {});
 });

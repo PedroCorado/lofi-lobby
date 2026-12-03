@@ -96,7 +96,8 @@ export function installSocial(Room, { cleanText, roomOf }) {
         delete theirs.unread[n];
         put["friends:" + o] = theirs;
       }
-      if (Object.keys(put).length) await this.state.storage.put(put);
+      const entries = Object.entries(put); // the storage takes at most 128 keys a put (200 friends is allowed)
+      for (let i = 0; i < entries.length; i += 128) await this.state.storage.put(Object.fromEntries(entries.slice(i, i + 128)));
       await this.state.storage.delete("friends:" + n);
       // every private chat it was in, including with someone no longer on its lists
       const dms = [];
@@ -313,6 +314,13 @@ export function installSocial(Room, { cleanText, roomOf }) {
       const mine = await this.friendsOf(me);
       if (!(mine.ci[other] > Date.now())) return;
       delete mine.ci[other];
+      // an invitation lives only in its recipient's list: one from an account deleted since is dropped
+      // here, so accepting it can't bring that account back into anyone's lists
+      const them = await this.accounts.get(other);
+      if (!them) {
+        await this.state.storage.put("friends:" + me, mine);
+        return this.sendFriends(me);
+      }
       const theirs = await this.friendsOf(other);
       if (!mine.f.includes(other)) {
         if (mine.c.length >= MAX_CHATS || theirs.c.length >= MAX_CHATS) return;
@@ -322,7 +330,6 @@ export function installSocial(Room, { cleanText, roomOf }) {
       await this.state.storage.put({ ["friends:" + me]: mine, ["friends:" + other]: theirs });
       await this.sendFriends(me);
       await this.sendFriends(other);
-      const them = await this.accounts.get(other);
       this.sendTo(me, { t: "chat-open", with: other, name: them?.name || "trainer", color: them?.color || "" });
       this.sendTo(other, { t: "chat-open", with: me, name: p.name, color: p.color || "" });
     },
