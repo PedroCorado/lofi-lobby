@@ -20,11 +20,37 @@ test("every action is pinned to a 40-character commit", () => {
   }
 });
 
+// How many checkout steps don't set their own with.persist-credentials: false (a comment doesn't count)
+function checkoutsKeepingToken(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, ""));
+  const indent = (l) => l.search(/\S/);
+  let keep = 0;
+  lines.forEach((l, i) => {
+    if (!/^\s*(-\s+)?uses:\s*actions\/checkout@/.test(l)) return;
+    let start = i; // the step begins at its "- "
+    while (start > 0 && !/^\s*-\s/.test(lines[start])) start--;
+    const dash = indent(lines[start]);
+    let end = i + 1; // and ends at the next line no deeper than its "- "
+    while (end < lines.length && (indent(lines[end]) < 0 || indent(lines[end]) > dash)) end++;
+    const step = lines.slice(start, end);
+    const w = step.findIndex((s) => /^\s*(-\s+)?with:\s*$/.test(s));
+    const off = w >= 0 && step.slice(w + 1).some((s) => indent(s) > indent(step[w]) && /^\s*persist-credentials:\s*false\s*$/.test(s));
+    if (!off) keep++;
+  });
+  return keep;
+}
+
 test("checkout doesn't leave the token in .git/config", () => {
   for (const f of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
-    const text = readFileSync(new URL(f, dir), "utf8");
-    const checkouts = text.match(/uses:\s*actions\/checkout@/g)?.length ?? 0;
-    const off = text.match(/persist-credentials:\s*false/g)?.length ?? 0;
-    assert.equal(off, checkouts, f);
+    assert.equal(checkoutsKeepingToken(readFileSync(new URL(f, dir), "utf8")), 0, f);
   }
+});
+
+test("a commented-out persist-credentials, or one on another step, doesn't count", () => {
+  const on = "      - uses: actions/checkout@abc\n        with:\n          persist-credentials: false\n";
+  assert.equal(checkoutsKeepingToken("steps:\n" + on), 0);
+  assert.equal(checkoutsKeepingToken("steps:\n      - name: get\n        uses: actions/checkout@abc\n        with:\n          persist-credentials: false # why\n"), 0);
+  assert.equal(checkoutsKeepingToken("steps:\n      - uses: actions/checkout@abc\n        with:\n          # persist-credentials: false\n"), 1);
+  assert.equal(checkoutsKeepingToken("steps:\n      - uses: actions/checkout@abc\n      - uses: actions/setup-node@abc\n        with:\n          persist-credentials: false\n"), 1);
+  assert.equal(checkoutsKeepingToken("steps:\n      - uses: actions/checkout@abc\n" + on), 1);
 });

@@ -28,7 +28,7 @@ The code that builds and checks the game is code too (OWASP A06 *Vulnerable and 
 | --- | --- |
 | Does it reach players? | No. `ws` is a dependency of `miniflare`, which `wrangler dev` uses to run the Worker locally. The deployed Worker runs on Cloudflare's runtime and has no `ws`; the browser uses its own `WebSocket`. `npm audit --omit=dev` finds 0. |
 | Who could exploit it? | Someone who can open a WebSocket to a developer's `wrangler dev`, which listens on `localhost`. |
-| Is there a fix? | `ws` 8.22.3+, but the newest `miniflare` still pins 8.21.0 exactly. `npm audit fix --force` would go back to wrangler 3, a breaking change; an `overrides` entry would run `miniflare` with a `ws` it was not released with. |
+| Is there a fix? | `ws` 8.23.0+, but the newest `miniflare` still pins 8.21.0 exactly. `npm audit fix --force` would go back to wrangler 3, a breaking change; an `overrides` entry would run `miniflare` with a `ws` it was not released with. |
 | Decision | Accept for now. Dependabot raises the `wrangler` update that brings a fixed `ws`. Revisit if `wrangler dev` is ever exposed beyond `localhost`. |
 
 ## Alternatives considered
