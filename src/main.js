@@ -374,6 +374,7 @@ const atlas = texLoader.load(
   (t) => {
     markLampShadowsStale();
     atlasLoaded(readAlpha(t.image));
+    surroundings?.atlasArrived(); // made without it if it came after the town's 10 s wait
   },
   undefined,
   () => atlasLoaded(null),
