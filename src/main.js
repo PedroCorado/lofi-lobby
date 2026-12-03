@@ -4471,7 +4471,8 @@ function placeSanta() {
 function showSanta(on) {
   santaCorner.setOn(on);
   for (const p of pinesBeforeSanta) p.visible = !on; // or they would hide him from the camera
-  for (const b of santaSolids) {
+  // solid in the town only: elsewhere solidBoxes are that scene's (useWorld puts them back on return)
+  if (lobbyRoot.parent) for (const b of santaSolids) {
     const at = solidBoxes.indexOf(b);
     if (on && at < 0) solidBoxes.push(b);
     if (!on && at >= 0) solidBoxes.splice(at, 1);
@@ -6701,7 +6702,7 @@ function lobbyReady(town) {
   lobbyWorld = {
     meshes: townMeshes,
     box: townBox,
-    solids: [...solidBoxes],
+    solids: solidBoxes.filter((b) => !santaSolids.includes(b)), // Santa's are added on return while he's out
     water: [...waterMeshes],
     edges: [...edgeMeshes],
     pond: pondBox,
@@ -6801,6 +6802,7 @@ function useWorld(id) {
     townMeshes = w ? w.meshes : [];
     if (w) townBox = w.box;
     w?.solids.forEach((b) => solidBoxes.push(b));
+    if (xmasOn) santaSolids.forEach((b) => solidBoxes.push(b)); // Santa's corner, while it is out (showSanta)
     w?.water.forEach((m) => waterMeshes.add(m));
     w?.edges.forEach((m) => edgeMeshes.add(m));
     pondBox = w ? w.pond : null;
