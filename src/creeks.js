@@ -127,6 +127,19 @@ export function nearestOpenCreek(x, z, max) {
   return best;
 }
 
+// Where a cast from (x, z), facing (fx, fz), lands in the creek whose closest open water is `near`
+// ({ x, z, d }, from nearestOpenCreek): a few steps out, as far as the open water goes that way. Facing
+// it at a slant, the water starts further out than near.d; if that way misses it, at `near` itself.
+// Always open water: never dry ground or under a deck.
+export function creekCastTarget(x, z, fx, fz, near) {
+  const open = (d) => openCreek(x + fx * d, z + fz * d);
+  let from = near.d;
+  while (from < 2 * near.d + 0.5 && !open(from + 0.4)) from += 0.1;
+  let out = -1;
+  for (let d = from + 0.4; d <= from + 3.5 && open(d); d += 0.2) out = d;
+  return out < 0 ? { x: near.x, z: near.z } : { x: x + fx * out, z: z + fz * out };
+}
+
 // The stones along a creek's water, both sides, as the pond's shore has: they tell you at a glance
 // you can't wade across. In the town they are walls, like the pond's (src/main.js); out past the edge,
 // only seen. keep(x, z, p, creek) decides which (p: the creek's point beside it); the draws don't depend on

@@ -55,7 +55,7 @@ import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollo
 import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
 import { createSurroundings } from "./surroundings.js";
 import { createTownEdge } from "./town-edge.js";
-import { BANK, BRIDGE, PIER, creekCells, creekCut, creekOpenings, creekStoneSpots, inCreek, nearestOpenCreek, openCreek, stoneFree } from "./creeks.js";
+import { BANK, BRIDGE, PIER, creekCells, creekCut, creekOpenings, creekStoneSpots, inCreek, nearestOpenCreek, creekCastTarget, stoneFree } from "./creeks.js";
 import { creekGeometries } from "./creek-mesh.js";
 import { bridgeGeometries } from "./bridge.js";
 import { pierGeometries } from "./pier.js";
@@ -7146,10 +7146,8 @@ function castHere(minutes) {
   let tx, tz;
   const creekWater = sceneId === HOME && nearestOpenCreek(s.x, s.z, FISH_NEAR);
   if (creekWater && !(pond?.nearest(s.x, s.z).d < creekWater.d)) {
-    // a creek: a few steps out, as far as its open water goes that way
-    let out = s.d + 0.4;
-    for (let d = out; d <= s.d + 3.5 && openCreek(s.x + fx * d, s.z + fz * d); d += 0.2) out = d;
-    (tx = s.x + fx * out), (tz = s.z + fz * out);
+    // a creek: a few steps out, as far as its open water goes that way (src/creeks.js)
+    ({ x: tx, z: tz } = creekCastTarget(s.x, s.z, fx, fz, creekWater));
   } else if (sceneId === HOME) {
     const { min, max } = pondBox;
     tx = THREE.MathUtils.clamp(s.x + fx * (s.d + 3.5), min.x + 1.5, max.x - 1.5);

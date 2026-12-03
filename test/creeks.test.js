@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CREEKS, CREEK_LINES, BANK, BRIDGE, PIER, nearestCreek, inCreek, creekCut, openCreek, nearestOpenCreek, creekCells, creekOpenings, creekStoneSpots, stoneFree } from "../src/creeks.js";
+import { CREEKS, CREEK_LINES, BANK, BRIDGE, PIER, nearestCreek, inCreek, creekCut, openCreek, nearestOpenCreek, creekCastTarget, creekCells, creekOpenings, creekStoneSpots, stoneFree } from "../src/creeks.js";
 import { TILE, TOWN_GRID, WALK, pondPlan, pathTile, walkable } from "../src/town-pond.js";
 import { EDGE } from "../src/town-edge-layout.js";
 const FISH_NEAR = 2.4; // src/fishing.js (it loads its CSS, so the tests can't import it)
@@ -121,4 +121,26 @@ test("stones line both sides of the creeks' water, but not where the bridge and 
     assert.ok(c.d > c.hw - 0.05 && c.d - c.hw < 0.8, `stone ${c.d - c.hw} from the water`);
   }
   assert.deepEqual(creekStoneSpots(stoneFree), creekStoneSpots(stoneFree)); // the same for everyone
+});
+
+test("a cast into a creek lands on its open water, facing it straight or at a slant", () => {
+  const FACING = [[0, 1], [0, -1], [-1, 0], [1, 0]]; // src/main.js
+  let casts = 0, slanted = 0;
+  for (const line of CREEK_LINES)
+    for (const p of line.pts)
+      for (const side of [1, -1])
+        for (const off of [0.3, 0.9, 1.6, 2.2]) {
+          const x = p.x + side * p.nx * (p.hw + off), z = p.z + side * p.nz * (p.hw + off);
+          const near = nearestOpenCreek(x, z, FISH_NEAR);
+          if (!near || !near.d) continue;
+          for (const [fx, fz] of FACING) {
+            const cos = (fx * (near.x - x) + fz * (near.z - z)) / near.d;
+            if (cos < 0.5) continue; // fishSpot: not facing the water
+            casts++;
+            if (cos < 0.9) slanted++;
+            const t = creekCastTarget(x, z, fx, fz, near);
+            assert.ok(openCreek(t.x, t.z), `a cast from ${x.toFixed(2)}, ${z.toFixed(2)} facing ${fx}, ${fz} lands at ${t.x.toFixed(2)}, ${t.z.toFixed(2)}`);
+          }
+        }
+  assert.ok(casts > 500 && slanted > 50, `${casts} casts, ${slanted} at a slant`);
 });
