@@ -30,6 +30,6 @@ Two short identifiers stand for an IP ([security hardening guide](../security-ha
 ## Consequences
 
 - The day of the deploy, unique visitors are counted twice for players seen before and after it (old and new visitor values); once, for a day.
-- Names kept under 4-character tags (`names:<4 hex>`) are no longer found and expire on their own in 6 hours; likes given before keep their old tags, so the per-network cap on those notes counts them apart from new ones until the notes age out.
+- Names kept under 4-character tags (`names:<4 hex>`) are no longer found, and after 6 hours `namesOf` hides them, but nothing deletes those records: they stay in the room's storage until someone deletes them. Likes given before keep their old tags, so the per-network cap on those notes counts them apart from new ones for as long as the notes exist (notes don't age out; their likes go only when the note is deleted).
 - The farm keeps the tag on each bed for its beds-per-network cap (ADR 024): beds planted before the deploy carry a 4-character tag and don't count toward a network's 12-character one, so for one growing cycle a network can hold a few more beds than the cap. Who a bed belongs to goes by the wall key, which doesn't change.
 - The room's key is now what protects both; it never leaves the room's storage.
