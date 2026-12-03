@@ -15,10 +15,12 @@ const RENDER_DEBUG_CSS = `
 `;
 
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
-const trianglesOf = (o) => {
+// triangles a mesh draws, times its copies (an InstancedMesh, or a plain mesh on instanced geometry)
+export const trianglesOf = (o) => {
   const g = o.geometry;
   const n = g?.index ? g.index.count : g?.attributes.position?.count || 0;
-  return (o.isPoints ? n : n / 3) * (o.isInstancedMesh ? o.count : 1);
+  const copies = o.isInstancedMesh ? o.count : g?.isInstancedBufferGeometry && Number.isFinite(g.instanceCount) ? g.instanceCount : 1;
+  return (n / 3) * copies;
 };
 
 /** Creates the dev-only render cost module for the modular Debug Hub (src/debug.js). */
@@ -40,7 +42,7 @@ export function createRenderDebugModule({ renderer, scene }) {
   function heaviest() {
     const groups = new Map();
     scene.traverse((o) => {
-      if (!(o.isMesh || o.isPoints)) return;
+      if (!o.isMesh) return; // points (the snow) are not triangles: three.js counts them apart
       for (let p = o; p; p = p.parent) if (!p.visible) return;
       let name = "";
       for (let p = o; p && p !== scene && !name; p = p.parent) if (p.name && p.name !== "Lobby") name = p.name;
