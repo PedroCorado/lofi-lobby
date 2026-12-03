@@ -106,8 +106,18 @@ export function landGrid(g) {
     const n = Math.ceil((b - a) / INNER);
     return Array.from({ length: n + 1 }, (_, k) => (k === n ? b : a + ((b - a) * k) / n));
   };
-  const xs = [...out.map((d) => g.x0 - d).reverse(), ...span(g.x0, g.x1), ...out.map((d) => g.x1 + d)];
-  const zs = [...out.map((d) => g.z0 - d).reverse(), ...span(g.z0, g.z1), ...out.map((d) => g.z1 + d)];
+  // the ways' edges are lines too, so a way is level as drawn, not only in the hills' formula
+  const withEdges = (lines, edges) =>
+    [...new Set([...lines, ...edges.filter((v) => v > lines[0] && v < lines.at(-1))])].sort((a, b) => a - b);
+  const ways = g.ways || [];
+  const xs = withEdges(
+    [...out.map((d) => g.x0 - d).reverse(), ...span(g.x0, g.x1), ...out.map((d) => g.x1 + d)],
+    ways.filter((w) => w.side === "north").flatMap((w) => [w.x0, w.x1]),
+  );
+  const zs = withEdges(
+    [...out.map((d) => g.z0 - d).reverse(), ...span(g.z0, g.z1), ...out.map((d) => g.z1 + d)],
+    ways.filter((w) => w.side !== "north").flatMap((w) => [w.z0, w.z1]),
+  );
   const cols = xs.length;
   const H = new Float32Array(cols * zs.length);
   zs.forEach((z, j) => xs.forEach((x, i) => (H[j * cols + i] = heightAt(x, z, g))));

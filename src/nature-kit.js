@@ -48,23 +48,35 @@ export const bushGeometry = () =>
   ]);
 
 // One tile of the atlas on its own (its UV rectangle: { u0, u1, v0, v1 }), repeating, so it can cover
-// any shape on the town's grid of tiles: the land around the town, the creeks' banks (null if the
-// atlas isn't here yet)
-export function tileTexture(atlas, { u0, u1, v0, v1 }) {
-  const img = atlas.image;
-  if (!img?.width) return null;
-  const x = Math.round(u0 * img.width),
-    y = Math.round((1 - v1) * img.height),
-    w = Math.max(1, Math.round((u1 - u0) * img.width)),
-    h = Math.max(1, Math.round((v1 - v0) * img.height));
-  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
-  canvas.getContext("2d").drawImage(img, x, y, w, h, 0, 0, w, h);
-  const t = new THREE.CanvasTexture(canvas);
+// any shape on the town's grid of tiles: the land around the town, the creeks' banks (plain green
+// while the atlas isn't here: paintTile draws it again once it is)
+export function tileTexture(atlas, rect) {
+  const t = new THREE.CanvasTexture(document.createElement("canvas"));
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = t.minFilter = THREE.NearestFilter; // the town's pixels
   t.generateMipmaps = false;
   t.colorSpace = THREE.SRGBColorSpace;
+  paintTile(t, atlas, rect);
   return t;
+}
+export function paintTile(t, atlas, { u0, u1, v0, v1 }) {
+  const img = atlas.image,
+    canvas = t.image;
+  if (!img?.width) {
+    Object.assign(canvas, { width: 1, height: 1 });
+    const c = canvas.getContext("2d");
+    c.fillStyle = "#5cc87a";
+    c.fillRect(0, 0, 1, 1);
+  } else {
+    const x = Math.round(u0 * img.width),
+      y = Math.round((1 - v1) * img.height),
+      w = Math.max(1, Math.round((u1 - u0) * img.width)),
+      h = Math.max(1, Math.round((v1 - v0) * img.height));
+    Object.assign(canvas, { width: w, height: h });
+    canvas.getContext("2d").drawImage(img, x, y, w, h, 0, 0, w, h);
+  }
+  t.dispose(); // a new size: uploaded again from scratch
+  t.needsUpdate = true;
 }
 
 // a box of wooden planks (the pier's tile) without its bottom face (nothing here is ever seen from

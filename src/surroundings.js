@@ -12,7 +12,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { landGrid, shadeAt, forestSpots } from "./surroundings-layout.js";
-import { tileTexture, rockGeometry } from "./nature-kit.js";
+import { tileTexture, paintTile, rockGeometry } from "./nature-kit.js";
 import { CREEK_LINES, BANK, creekStoneSpots } from "./creeks.js";
 
 // a box without its bottom face (a stone on a bank is never seen from below), and without UVs
@@ -46,6 +46,10 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   const own = []; // made here, freed by dispose()
   const keep = (x) => (own.push(x), x);
   let forestMaterial = null;
+  // the atlas may come after the town (it waits 10 s at most): then the grass and the pine's
+  // pictures are made again when it does (atlasArrived, from main.js)
+  let late = !atlas.image?.width;
+  let retake = null;
 
   // ---- the land ----
   const land = landGrid(g);
@@ -74,8 +78,8 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   // each triangle its own normal: the hills' low-poly facets, like the rest of the town
   landGeometry = keep(landGeometry.toNonIndexed());
   landGeometry.computeVertexNormals();
-  const grass = tileTexture(atlas, grassUV); // (null if the atlas isn't here: the land is then plain green)
-  const landMaterial = keep(new THREE.MeshLambertMaterial(grass ? { map: keep(grass), vertexColors: true } : { color: "#5cc87a", vertexColors: true }));
+  const grass = keep(tileTexture(atlas, grassUV)); // plain green until the atlas is here (atlasArrived)
+  const landMaterial = keep(new THREE.MeshLambertMaterial({ map: grass, vertexColors: true }));
   const landMesh = new THREE.Mesh(landGeometry, landMaterial);
   landMesh.name = "SurroundingLand";
   landMesh.receiveShadow = true; // the town's edge still shades it
@@ -192,8 +196,16 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
   // ---- the forest: pictures of the pine ----
   if (pine) {
     const shot = photographPine(renderer, pine.geometry, atlas);
-    pine.geometry.dispose(); // a copy of the town's pine, needed only for the pictures
+    // a copy of the town's pine, needed only for the pictures
+    if (!late) pine.geometry.dispose();
     own.push(shot.target);
+    retake = () => {
+      const again = photographPine(renderer, pine.geometry, atlas); // the same frame, now with the atlas
+      pine.geometry.dispose();
+      shot.target.dispose();
+      own[own.indexOf(shot.target)] = again.target;
+      cardMaterial.map = again.target.texture;
+    };
     const spots = forestSpots(g, land);
     const card = keep(new THREE.PlaneGeometry(1, 1));
     // the card stands across the camera's view, its foot on the pine's foot; its normals face up,
@@ -234,6 +246,13 @@ export function createSurroundings({ ground: g, atlas, grassUV, pine, renderer, 
     // the rain darkens the town (k: 1 dry .. 0.82 soaked); the land goes with it, the forest's pictures here
     wet(k) {
       forestMaterial?.color.setScalar(k);
+    },
+    // the atlas came after the town: the grass and the pictures, now with it
+    atlasArrived() {
+      if (!late) return;
+      late = false;
+      paintTile(grass, atlas, grassUV);
+      retake?.();
     },
     dispose() {
       group.removeFromParent();
