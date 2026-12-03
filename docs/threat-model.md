@@ -49,7 +49,7 @@ Review it when a change adds something a player can send, a secret, a store of p
 | **R** | An admin action or attack leaves no trace | Security events in Analytics Engine, with detection queries ([ADR 047](adr/047-security-event-logging.md)) | Events are sampled and kept 90 days |
 | **I** | IPs recovered from stats or admin tags | HMAC with the room's key ([ADR 050](adr/050-keyed-visitor-hash-and-wider-ip-tags.md)) | — |
 | **I** | E-mail leaked to a browser | Never in any message, not even to its owner | — |
-| **I** | Private messages read by others | Sent only to the two friends; deleted with the friendship | Stored in clear in the room |
+| **I** | Private messages read by others | Sent only to the two accounts in the chat: friends, or a non-friend who accepted a chat invitation. Deleted when either side removes the other (a friend, or a friend request withdrawn or declined) or deletes their account ([ADR 049](adr/049-delete-your-account.md)) | Stored in clear in the room; a chat from an invitation has no button of its own to end it |
 | **I** | Letters read by others | A letter is for an account number, and the box opened is the connection's account, from the login session, never a name ([ADR 029](adr/029-town-mail.md)); deleted with the account ([ADR 049](adr/049-delete-your-account.md)) | Stored in clear in D1 |
 | **I** | A stolen session used for ever | 30-day sessions, "log out on every device" ([ADR 048](adr/048-session-lifetime.md)) | — |
 | **I** | Personal data kept after someone leaves | Account deletion ([ADR 049](adr/049-delete-your-account.md)) | — |

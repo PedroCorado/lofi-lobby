@@ -45,7 +45,7 @@ What to do when something goes wrong. Each play says how you notice it, what to 
 **You notice:** `webhook_bad_signature` (detection 6).
 
 1. A few: someone found the URL; nothing happens without the secret.
-2. If the secret may be known: make a new one, set it in the GitHub repository's webhook settings and with `npx wrangler secret put GITHUB_WEBHOOK_SECRET`. All it could do was start a read from GitHub at most every 10 minutes.
+2. If the secret may be known: make a new one, set it in the GitHub repository's webhook settings and with `npx wrangler secret put GITHUB_WEBHOOK_SECRET`. All it could do was start reads from GitHub: a signed "merged" event starts one at once, without the 10-minute limit the other reads have, so many of them can spend the hourly GitHub API quota and the news board and pull request counts stop refreshing until it resets. No data is changed.
 
 ## 6. A GitHub session may be stolen
 
